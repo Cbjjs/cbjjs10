@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X, FileText, CheckCircle, MapPin, Phone, User as UserIcon, ExternalLink, Loader2, RefreshCw, AlertCircle, ArrowRight, Camera, Download, Trash2 } from 'lucide-react';
 import { Academy, RegistrationStatus, DocumentStatus } from '../types';
 import { supabase } from '../lib/supabase';
@@ -36,7 +36,12 @@ export const AdminAcademyDetailsModal: React.FC<AdminAcademyDetailsModalProps> =
     processingId
 }) => {
     const [viewingProfId, setViewingProfId] = useState<string | null>(null);
+    const [isTransferOpen, setIsTransferOpen] = useState(false);
     const [downloadingUrl, setDownloadingUrl] = useState<string | null>(null);
+
+    useEffect(() => {
+        if (!isOpen || !academy) setIsTransferOpen(false);
+    }, [isOpen, academy?.id]);
 
     const { data: documentData, isLoading: loadingDocuments } = useSupabaseQuery<{ certificateUrl?: string; identityUrl?: string }>(
         ['admin-academy-documents', academy?.id],
@@ -144,6 +149,19 @@ export const AdminAcademyDetailsModal: React.FC<AdminAcademyDetailsModalProps> =
                                 <div>
                                     <p className="font-bold text-sm dark:text-white group-hover:text-cbjjs-blue transition-colors">{academy.ownerProfile?.fullName}</p>
                                     <p className="text-xs text-gray-500">{academy.ownerProfile?.email}</p>
+                                    {academy.deleted !== 'yes' && (
+                                        <button
+                                            type="button"
+                                            onClick={event => {
+                                                event.stopPropagation();
+                                                setIsTransferOpen(true);
+                                            }}
+                                            className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-cbjjs-blue/20 bg-blue-50 px-3 py-2 text-[10px] font-black uppercase tracking-wide text-cbjjs-blue transition-colors hover:bg-blue-100 focus:outline-none focus:ring-2 focus:ring-cbjjs-blue/40 dark:border-blue-400/20 dark:bg-blue-900/20 dark:text-blue-300 dark:hover:bg-blue-900/40"
+                                        >
+                                            <ArrowRight size={13} />
+                                            Alterar responsável
+                                        </button>
+                                    )}
                                     <p className="text-[9px] font-black text-cbjjs-blue uppercase mt-1 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1">Clique para ver documentos <ExternalLink size={10}/></p>
                                 </div>
                             </div>
@@ -256,14 +274,6 @@ export const AdminAcademyDetailsModal: React.FC<AdminAcademyDetailsModalProps> =
                         </div>
                     </div>
 
-                    {academy.deleted !== 'yes' && (
-                        <AcademyOwnershipTransfer
-                            academyId={academy.id}
-                            currentOwnerId={academy.ownerId}
-                            onComplete={() => onClose()}
-                        />
-                    )}
-
                     {/* Ação de Aprovação Global da Academia e Exclusão */}
                     <div className="pt-10 border-t dark:border-slate-700 flex flex-col gap-4">
                         {academy.status === RegistrationStatus.PENDING && (
@@ -329,8 +339,19 @@ export const AdminAcademyDetailsModal: React.FC<AdminAcademyDetailsModalProps> =
                 </div>
             </div>
 
+            {academy.deleted !== 'yes' && isTransferOpen && (
+                <AcademyOwnershipTransfer
+                    academyId={academy.id}
+                    academyName={academy.name}
+                    currentOwnerId={academy.ownerId}
+                    isOpen={isTransferOpen}
+                    onClose={() => setIsTransferOpen(false)}
+                    onComplete={() => setIsTransferOpen(false)}
+                />
+            )}
+
             {/* Modal de Detalhes do Professor em cascata */}
-            <AdminProfessorDetailsModal 
+            <AdminProfessorDetailsModal
                 isOpen={!!viewingProfId}
                 onClose={() => setViewingProfId(null)}
                 professorId={viewingProfId}
