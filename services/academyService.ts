@@ -1,6 +1,7 @@
 import { supabase } from '../lib/supabase';
 import { Academy, RegistrationStatus, DocumentStatus } from '../types';
 import { createSignedStorageUrl } from '../utils/storage';
+import { safeDbCall } from '../utils/dbResilience';
 
 export interface AcademyWithProfile extends Academy {
     ownerProfile?: {
@@ -9,6 +10,27 @@ export interface AcademyWithProfile extends Academy {
         dob: string;
         cpf: string;
     }
+}
+
+export interface AcademyTransferCandidate {
+    id: string;
+    fullName: string;
+    email: string;
+}
+
+export interface AcademyTransferResult {
+    transferId: string;
+    academyId: string;
+    academyName: string;
+    previousOwnerId: string;
+    previousOwnerName: string;
+    newOwnerId: string;
+    newOwnerName: string;
+    administratorId: string;
+    administratorName: string;
+    reason: string;
+    certificatesReassigned: number;
+    transferredAt: string;
 }
 
 const normalizeAcademyName = (value: string) => value
@@ -231,9 +253,80 @@ export const academyService = {
     })) : [];
 
     return {
-        data: mapped, 
-        total: count || 0 
+        data: mapped,
+        total: count || 0
     };
+  },
+
+  async searchAcademyTransferCandidates(searchTerm: string, signal?: AbortSignal) {
+    const term = searchTerm.trim();
+    if (!term) return [] as AcademyTransferCandidate[];
+
+    const escapedTerm = term.replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_');
+    const select = 'id, full_name, email';
+    let queries = [
+        supabase.from('profiles').select(select).ilike('full_name', `%${escapedTerm}%`).limit(10),
+        supabase.from('profiles').select(select).ilike('email', `%${escapedTerm}%`).limit(10),
+        supabase.from('profiles').select(select).ilike('cpf', `%${escapedTerm}%`).limit(10)
+    ];
+
+    if (/^[0-9]+$/.test(term) && Number.isSafeInteger(Number(term))) {
+        queries.push(supabase.from('profiles').select(select).eq('federation_id', Number(term)).limit(10));
+    }
+
+    if (signal) {
+        queries = queries.map(query => query.abortSignal(signal));
+    }
+
+    const results = await Promise.all(queries);
+    const firstError = results.find(result => result.error)?.error;
+    if (firstError) throw firstError;
+
+    const candidates = new Map<string, AcademyTransferCandidate>();
+    results.forEach(result => {
+        (result.data || []).forEach((profile: any) => {
+            candidates.set(profile.id, {
+                id: profile.id,
+                fullName: profile.full_name,
+                email: profile.email
+            });
+        });
+    });
+
+    return Array.from(candidates.values()).slice(0, 10);
+  },
+
+  async transferAcademyOwnership(academyId: string, newOwnerId: string, reason: string, signal?: AbortSignal) {
+    const result = await safeDbCall(async (operationSignal) => {
+        let query = supabase.rpc('admin_transfer_academy', {
+            p_academy_id: academyId,
+            p_new_owner_id: newOwnerId,
+            p_reason: reason
+        });
+        if (operationSignal) query = query.abortSignal(operationSignal);
+
+        const { data, error } = await query;
+        const transfer = Array.isArray(data) ? data[0] : data;
+        const mappedTransfer = transfer ? {
+            transferId: transfer.transfer_id,
+            academyId: transfer.academy_id,
+            academyName: transfer.academy_name,
+            previousOwnerId: transfer.previous_owner_id,
+            previousOwnerName: transfer.previous_owner_name,
+            newOwnerId: transfer.new_owner_id,
+            newOwnerName: transfer.new_owner_name,
+            administratorId: transfer.administrator_id,
+            administratorName: transfer.administrator_name,
+            reason: transfer.reason,
+            certificatesReassigned: transfer.certificates_reassigned,
+            transferredAt: transfer.transferred_at
+        } : null;
+        return { data: mappedTransfer as AcademyTransferResult | null, error };
+    }, { label: 'admin-transfer-academy', retries: 1, signal });
+
+    if (result.error) throw result.error;
+    if (!result.data) throw new Error('A transferência não retornou resultado.');
+    return result.data;
   },
 
   async updateAcademyDocumentStatus(academyId: string, type: string, status: DocumentStatus, reason?: string) {

@@ -1,6 +1,7 @@
 import React from 'react';
 import { MoreVertical, Eye, Trash2, RotateCcw } from 'lucide-react';
 import { AcademyWithProfile } from '../../services/academyService';
+import { DocumentStatus } from '../../types';
 
 interface AcademyListItemProps {
   academy: AcademyWithProfile;
@@ -16,9 +17,27 @@ export const AcademyListItem: React.FC<AcademyListItemProps> = ({
   academy, onClick, onDelete, onRestore, isActiveMenu, onMenuToggle, menuRef 
 }) => {
   const isDeleted = academy.deleted === 'yes';
+  const getDocumentStatusLabel = (status?: DocumentStatus) => {
+    switch (status) {
+      case DocumentStatus.PENDING: return 'Enviado';
+      case DocumentStatus.APPROVED: return 'Aprovado';
+      case DocumentStatus.REJECTED: return 'Recusado';
+      case DocumentStatus.MISSING:
+      default: return 'Pendente';
+    }
+  };
+  const getDocumentStatusColor = (status?: DocumentStatus) => {
+    switch (status) {
+      case DocumentStatus.APPROVED: return 'text-green-500';
+      case DocumentStatus.PENDING: return 'text-blue-500';
+      case DocumentStatus.REJECTED: return 'text-red-500';
+      case DocumentStatus.MISSING:
+      default: return 'text-orange-500';
+    }
+  };
 
   return (
-    <div 
+    <div
       onClick={() => onClick(academy)}
       className="bg-white dark:bg-slate-800 p-5 rounded-3xl shadow-sm border border-gray-200 dark:border-slate-700 flex items-center justify-between group hover:border-cbjjs-blue transition-all relative cursor-pointer"
     >
@@ -40,14 +59,14 @@ export const AcademyListItem: React.FC<AcademyListItemProps> = ({
         <div className="flex gap-4 mt-2">
           <div className="flex items-center gap-1.5">
             <span className="text-[9px] font-black text-gray-400 uppercase tracking-tighter">Certificado:</span>
-            <span className={`text-[9px] font-black uppercase ${academy.blackBeltCertificate?.url ? 'text-green-500' : 'text-red-500'}`}>
-              {academy.blackBeltCertificate?.url ? '[OK]' : '[PENDENTE]'}
+            <span className={`text-[9px] font-black uppercase ${getDocumentStatusColor(academy.blackBeltCertificate?.status)}`}>
+              [{getDocumentStatusLabel(academy.blackBeltCertificate?.status)}]
             </span>
           </div>
           <div className="flex items-center gap-1.5">
             <span className="text-[9px] font-black text-gray-400 uppercase tracking-tighter">Identidade:</span>
-            <span className={`text-[9px] font-black uppercase ${academy.identityDocument?.url ? 'text-green-500' : 'text-red-500'}`}>
-              {academy.identityDocument?.url ? '[OK]' : '[PENDENTE]'}
+            <span className={`text-[9px] font-black uppercase ${getDocumentStatusColor(academy.identityDocument?.status)}`}>
+              [{getDocumentStatusLabel(academy.identityDocument?.status)}]
             </span>
           </div>
         </div>

@@ -6,6 +6,7 @@ import { modalLabelClass } from './AdminShared';
 import { AdminProfessorDetailsModal } from './AdminProfessorDetailsModal';
 import { useSupabaseQuery } from '../hooks/useSupabaseQuery';
 import { createSignedStorageUrl } from '../utils/storage';
+import { AcademyOwnershipTransfer } from './admin/AcademyOwnershipTransfer';
 
 interface AcademyWithProfile extends Academy {
     ownerProfile?: { fullName: string; email: string; dob: string; cpf: string; }
@@ -255,11 +256,19 @@ export const AdminAcademyDetailsModal: React.FC<AdminAcademyDetailsModalProps> =
                         </div>
                     </div>
 
+                    {academy.deleted !== 'yes' && (
+                        <AcademyOwnershipTransfer
+                            academyId={academy.id}
+                            currentOwnerId={academy.ownerId}
+                            onComplete={() => onClose()}
+                        />
+                    )}
+
                     {/* Ação de Aprovação Global da Academia e Exclusão */}
                     <div className="pt-10 border-t dark:border-slate-700 flex flex-col gap-4">
                         {academy.status === RegistrationStatus.PENDING && (
-                            <button 
-                                onClick={() => onApproveAcademy(academy.id)} 
+                            <button
+                                onClick={() => onApproveAcademy(academy.id)}
                                 disabled={processingId === academy.id}
                                 className="w-full bg-cbjjs-blue text-white py-5 rounded-2xl font-black uppercase text-xs tracking-widest shadow-xl shadow-blue-500/30 hover:bg-blue-800 transition-all flex items-center justify-center gap-3 active:scale-[0.98] disabled:opacity-50"
                             >
@@ -268,7 +277,7 @@ export const AdminAcademyDetailsModal: React.FC<AdminAcademyDetailsModalProps> =
                             </button>
                         )}
                         
-                        <button 
+                        <button
                             onClick={() => onDeleteAcademy(academy)}
                             className="w-full py-4 text-red-500 font-black uppercase text-xs tracking-widest hover:bg-red-50 dark:hover:bg-red-900/10 rounded-2xl transition-all flex items-center justify-center gap-2 border border-transparent hover:border-red-100"
                         >
