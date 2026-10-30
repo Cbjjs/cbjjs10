@@ -99,7 +99,7 @@ export const AdminAcademies: React.FC = () => {
                   <Search className="absolute left-4 top-3 text-gray-400" size={20} />
                   <input 
                     type="text" 
-                    placeholder="Nome da academia..." 
+                    placeholder="Nome da academia ou e-mail do professor..."
                     className="w-full pl-12 pr-4 py-3 border border-gray-200 dark:border-gray-700 rounded-xl bg-gray-50 dark:bg-slate-700 focus:ring-2 focus:ring-cbjjs-blue outline-none transition-all" 
                     value={searchTerm} 
                     onChange={(e) => setSearchTerm(e.target.value)} 

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useSupabaseQuery } from './useSupabaseQuery';
 import { academyService, AcademyWithProfile } from '../services/academyService';
 import { useToast } from '../context/ToastContext';
@@ -18,17 +18,28 @@ export function useAdminAcademies() {
   
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [debouncedSearchTerm, setDebouncedSearchTerm] = useState('');
 
   const [rejectingDoc, setRejectingDoc] = useState<{ academyId: string, type: string } | null>(null);
   const [rejectionReason, setRejectionReason] = useState('');
 
+  // Aguarda 1s após a digitação antes de consultar o banco (evita uma request por tecla)
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearchTerm(searchTerm.trim());
+      setPage(1);
+    }, 1000);
+
+    return () => window.clearTimeout(timer);
+  }, [searchTerm]);
+
   const { data: queryData, isLoading, isError, refetch, isFetching } = useSupabaseQuery<{data: AcademyWithProfile[], total: number}>(
-    ['admin-academies', subTab, searchTerm, page, filterCertificate],
+    ['admin-academies', subTab, debouncedSearchTerm, page, filterCertificate],
     async (signal) => {
       try {
         const result = await academyService.getAdminAcademies({
           subTab,
-          searchTerm,
+          searchTerm: debouncedSearchTerm,
           page,
           pageSize: PAGE_SIZE,
           onlyWithCertificate: filterCertificate === 'with_certificate'
@@ -162,7 +173,7 @@ export function useAdminAcademies() {
     filterCertificate,
     setFilterCertificate: (val: 'all' | 'with_certificate') => { setFilterCertificate(val); setPage(1); },
     setSubTab: (tab: 'approvals' | 'all' | 'trash') => { setSubTab(tab); setPage(1); setFilterCertificate('all'); },
-    setSearchTerm: (term: string) => { setSearchTerm(term); setPage(1); },
+    setSearchTerm,
     setPage,
     setViewingAcademy,
     setRejectingDoc,

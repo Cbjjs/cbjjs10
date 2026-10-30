@@ -163,12 +163,23 @@ export const academyService = {
     const from = (page - 1) * pageSize;
     const to = from + pageSize - 1;
 
+    const trimmedSearchTerm = searchTerm.trim();
+    // Se o termo tem "@", o professor está buscando pelo e-mail do dono da academia
+    const isEmailSearch = trimmedSearchTerm.includes('@');
+
     let query = supabase
         .from('academies')
-        .select('*, owner_profile:profiles!owner_id(*)', { count: 'exact' });
+        .select(
+            isEmailSearch
+                ? '*, owner_profile:profiles!owner_id!inner(*)'
+                : '*, owner_profile:profiles!owner_id(*)',
+            { count: 'exact' }
+        );
 
-    if (searchTerm) {
-        query = query.ilike('name', `%${searchTerm}%`);
+    if (trimmedSearchTerm) {
+        query = isEmailSearch
+            ? query.ilike('owner_profile.email', `%${trimmedSearchTerm}%`)
+            : query.ilike('name', `%${trimmedSearchTerm}%`);
     }
 
     if (subTab === 'trash') {
