@@ -9,6 +9,7 @@ export interface AcademyWithProfile extends Academy {
         email: string;
         dob: string;
         cpf: string;
+        federationId?: number | null;
     }
 }
 
@@ -239,7 +240,8 @@ export const academyService = {
                 fullName: profile.full_name,
                 email: profile.email,
                 dob: profile.dob,
-                cpf: profile.cpf
+                cpf: profile.cpf,
+                federationId: profile.federation_id
             } : undefined,
             pendingChangeRequest: pending ? {
                 id: pending.id,

@@ -9,7 +9,7 @@ import { createSignedStorageUrl } from '../utils/storage';
 import { AcademyOwnershipTransfer } from './admin/AcademyOwnershipTransfer';
 
 interface AcademyWithProfile extends Academy {
-    ownerProfile?: { fullName: string; email: string; dob: string; cpf: string; }
+    ownerProfile?: { fullName: string; email: string; dob: string; cpf: string; federationId?: number | null; }
 }
 
 interface AdminAcademyDetailsModalProps {
@@ -149,6 +149,9 @@ export const AdminAcademyDetailsModal: React.FC<AdminAcademyDetailsModalProps> =
                                 <div>
                                     <p className="font-bold text-sm dark:text-white group-hover:text-cbjjs-blue transition-colors">{academy.ownerProfile?.fullName}</p>
                                     <p className="text-xs text-gray-500">{academy.ownerProfile?.email}</p>
+                                    <p className="text-[11px] font-black text-cbjjs-blue uppercase tracking-wide mt-1">
+                                        Número do Professor: {academy.ownerProfile?.federationId ? String(academy.ownerProfile.federationId).padStart(6, '0') : '-'}
+                                    </p>
                                     {academy.deleted !== 'yes' && (
                                         <button
                                             type="button"

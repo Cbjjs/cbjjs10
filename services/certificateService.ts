@@ -132,7 +132,17 @@ export const certificateService = {
                 phone: item.academy.phone,
                 address: item.academy.address,
                 status: item.academy.status,
-                ownerProfile: item.academy.owner_profile ? (Array.isArray(item.academy.owner_profile) ? item.academy.owner_profile[0] : item.academy.owner_profile) : undefined
+                ownerProfile: (() => {
+                    const profile = Array.isArray(item.academy.owner_profile) ? item.academy.owner_profile[0] : item.academy.owner_profile;
+                    if (!profile) return undefined;
+                    return {
+                        fullName: profile.full_name,
+                        email: profile.email,
+                        dob: profile.dob,
+                        cpf: profile.cpf,
+                        federationId: profile.federation_id
+                    };
+                })()
             } : undefined,
             owner: {
                 fullName: item.owner?.full_name || 'Desconhecido'
