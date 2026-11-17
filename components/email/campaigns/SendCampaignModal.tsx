@@ -18,6 +18,8 @@ interface SendCampaignModalProps {
 
 const brasíliaToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
 
+const TEST_EMAIL_PATTERN = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
+
 export const SendCampaignModal: React.FC<SendCampaignModalProps> = ({ templates, initialTemplateId, onClose, onCreated }) => {
   const requestIdRef = useRef<string | null>(null);
   if (!requestIdRef.current) requestIdRef.current = crypto.randomUUID();
@@ -26,6 +28,7 @@ export const SendCampaignModal: React.FC<SendCampaignModalProps> = ({ templates,
   const { user } = useAuth();
   const { academies, isLoading: academiesLoading } = useAcademyOptions();
   const [testMode, setTestMode] = useState(false);
+  const [testEmail, setTestEmail] = useState(user?.email || '');
   const [templateId, setTemplateId] = useState(initialTemplateId || '');
   const [filter, setFilter] = useState<EmailAudienceFilter>(() => ({ ...EMPTY_AUDIENCE_FILTER }));
   const [when, setWhen] = useState<'now' | 'scheduled'>('now');
@@ -35,13 +38,14 @@ export const SendCampaignModal: React.FC<SendCampaignModalProps> = ({ templates,
   const { count, isCounting, error: countError } = useEmailAudiencePreview(filter, !!templateId && !testMode);
   const { createCampaign, isCreating } = useEmailCampaigns();
   const selectedTemplate = templates.find(template => template.id === templateId);
+  const testEmailValid = TEST_EMAIL_PATTERN.test(testEmail.trim());
   const scheduledInstant = useMemo(() => when === 'scheduled' && date && time ? new Date(`${date}T${time}:00-03:00`) : null, [date, time, when]);
   const scheduleInvalid = when === 'scheduled' && (!scheduledInstant || Number.isNaN(scheduledInstant.getTime()) || scheduledInstant.getTime() <= Date.now());
 
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (isCreating || submitInProgressRef.current) return;
-    if (!selectedTemplate || scheduleInvalid || (!testMode && (count === null || count < 1 || isCounting))) return;
+    if (!selectedTemplate || scheduleInvalid || (testMode && !testEmailValid) || (!testMode && (count === null || count < 1 || isCounting))) return;
     submitInProgressRef.current = true;
     setSubmitError(null);
     const result = await createCampaign({
@@ -51,6 +55,7 @@ export const SendCampaignModal: React.FC<SendCampaignModalProps> = ({ templates,
       audienceSummary: buildAudienceSummary(filter, academies),
       scheduledAt: when === 'scheduled' ? scheduledInstant!.toISOString() : null,
       testMode,
+      testEmail: testMode ? testEmail.trim() : null,
     });
     submitInProgressRef.current = false;
     if (result.error) {
@@ -65,18 +70,22 @@ export const SendCampaignModal: React.FC<SendCampaignModalProps> = ({ templates,
 
   const footer = <>
     <Button {...{ type: 'button', onClick: onClose }} variant="secondary" size="lg" disabled={isCreating}>Cancelar</Button>
-    <Button {...{ type: 'submit' }} size="lg" isLoading={isCreating} disabled={scheduleInvalid || !templateId || (!testMode && (isCounting || !!countError || count === null || count === 0))}>{isCreating ? 'Criando disparo...' : when === 'now' ? 'Enviar agora' : 'Agendar envio'}</Button>
+    <Button {...{ type: 'submit' }} size="lg" isLoading={isCreating} disabled={scheduleInvalid || !templateId || (testMode && !testEmailValid) || (!testMode && (isCounting || !!countError || count === null || count === 0))}>{isCreating ? 'Criando disparo...' : when === 'now' ? 'Enviar agora' : 'Agendar envio'}</Button>
   </>;
 
   return (
     <Modal titleId="campaign-modal-title" title="Novo disparo em massa" description="Escolha um template e defina quem deve receber." maxWidth="3xl" zIndex={1240} onClose={onClose} closeDisabled={isCreating} onSubmit={event => void submit(event)} footer={footer} bodyClassName="space-y-6 p-5 sm:p-6">
       <label htmlFor="campaign-test-mode" className="flex cursor-pointer items-start gap-3 rounded-xl border border-gray-200 p-4 dark:border-slate-700">
         <input id="campaign-test-mode" type="checkbox" checked={testMode} onChange={event => setTestMode(event.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-cbjjs-blue" />
-        <span><span className="block text-sm font-bold text-slate-800 dark:text-white">Disparo de teste</span><span className="mt-1 block text-xs text-gray-500 dark:text-gray-400">O envio irá apenas para o e-mail do administrador logado e ignorará os filtros de audiência.</span></span>
+        <span><span className="block text-sm font-bold text-slate-800 dark:text-white">Disparo de teste</span><span className="mt-1 block text-xs text-gray-500 dark:text-gray-400">O envio irá apenas para o e-mail informado abaixo e ignorará os filtros de audiência.</span></span>
       </label>
       <Field label="Template" required><Select required value={templateId} onChange={event => setTemplateId(event.target.value)}><option value="">Selecione um template</option>{templates.map(template => <option key={template.id} value={template.id}>{template.name} · {template.subject}</option>)}</Select></Field>
       {testMode ? (
-        <Notice tone="info"><div className="w-full"><p className="text-xs font-bold text-cbjjs-blue dark:text-blue-300">Destinatário do teste</p><p className="mt-1 text-sm font-semibold text-slate-800 dark:text-white">{user?.email || 'E-mail do administrador não identificado'}</p><p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Os filtros de audiência serão ignorados.</p></div></Notice>
+        <div className="space-y-3">
+          <Field label="E-mail para o teste" required><Input type="email" required value={testEmail} onChange={event => setTestEmail(event.target.value)} placeholder="nome@exemplo.com" /></Field>
+          {!testEmailValid && <p role="alert" className="text-xs font-semibold text-red-600 dark:text-red-400">Informe um e-mail de teste válido.</p>}
+          <Notice tone="info"><p className="text-xs text-gray-500 dark:text-gray-400">O teste envia somente para o endereço informado e ignora os filtros de audiência. Os dados de personalização (nome, faixa, academia) continuam sendo os do administrador logado.</p></Notice>
+        </div>
       ) : (
         <>
           <AudienceFiltersPanel filter={filter} onChange={setFilter} academies={academies} academiesLoading={academiesLoading} />

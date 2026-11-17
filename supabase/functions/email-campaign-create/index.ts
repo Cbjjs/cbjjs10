@@ -6,6 +6,7 @@ import { loadEmailSettings } from '../_shared/emailSettings.ts';
 declare const Deno: { serve(handler: (req: Request) => Response | Promise<Response>): void };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const TEST_EMAIL_PATTERN = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
 const statusError = (status: number, message: string) => Object.assign(new Error(message), { status });
 
 Deno.serve(async req => {
@@ -41,8 +42,10 @@ Deno.serve(async req => {
       const { data: profile, error: profileError } = await auth.admin.from('profiles')
         .select('id, email, full_name, belt, academy_id').eq('id', auth.userId).maybeSingle();
       if (profileError) throw profileError;
-      const email = typeof profile?.email === 'string' ? profile.email.trim() : '';
-      if (!profile || !email) throw statusError(422, 'Não foi possível identificar o e-mail do administrador para o teste.');
+      if (!profile) throw statusError(422, 'Não foi possível identificar o administrador para o teste.');
+      const requestedTestEmail = typeof body?.testEmail === 'string' ? body.testEmail.trim() : '';
+      const email = requestedTestEmail || (typeof profile.email === 'string' ? profile.email.trim() : '');
+      if (!TEST_EMAIL_PATTERN.test(email)) throw statusError(422, 'Informe um e-mail de teste válido.');
       let academy: string | null = null;
       if (profile.academy_id) {
         const { data: academyRecord, error: academyError } = await auth.admin.from('academies')

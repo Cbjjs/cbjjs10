@@ -12,6 +12,7 @@ export interface CreateCampaignInput {
   audienceSummary: string;
   scheduledAt: string | null;
   testMode?: boolean;
+  testEmail?: string | null;
 }
 
 export interface CampaignFailure {
