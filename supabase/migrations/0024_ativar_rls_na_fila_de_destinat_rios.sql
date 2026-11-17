@@ -1,0 +1,1 @@
+ALTER TABLE public.email_campaign_recipients ENABLE ROW LEVEL SECURITY;

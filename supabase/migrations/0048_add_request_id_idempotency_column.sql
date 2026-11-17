@@ -1,0 +1,1 @@
+alter table public.email_campaigns add column if not exists request_id text;

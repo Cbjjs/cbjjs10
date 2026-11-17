@@ -1,0 +1,1 @@
+CREATE POLICY "email_templates_admin_delete" ON public.email_templates FOR DELETE TO authenticated USING (public.get_my_role() = 'ADMIN'::public.user_role);

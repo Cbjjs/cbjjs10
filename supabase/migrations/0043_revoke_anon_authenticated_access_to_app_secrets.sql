@@ -1,0 +1,1 @@
+revoke all on table public.app_secrets from anon, authenticated;

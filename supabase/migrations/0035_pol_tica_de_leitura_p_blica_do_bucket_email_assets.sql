@@ -1,0 +1,1 @@
+CREATE POLICY "Permitir leitura pública - email-assets" ON storage.objects FOR SELECT TO public USING (bucket_id = 'email-assets');

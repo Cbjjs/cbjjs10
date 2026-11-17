@@ -1,188 +1,125 @@
 import React, { useState } from 'react';
-import { Send, Loader2, RefreshCw, CheckCircle2, AlertCircle } from 'lucide-react';
-import { supabase } from '../lib/supabase';
+import { Plus } from 'lucide-react';
+import { Button, Tabs } from '../components/ui';
+import { useSupabaseQuery } from '../hooks/useSupabaseQuery';
+import { useEmailTemplates } from '../hooks/useEmailTemplates';
+import { useEmailCampaigns } from '../hooks/useEmailCampaigns';
 import { useToast } from '../context/ToastContext';
+import { supabase } from '../lib/supabase';
+import { EmailTemplate } from '../components/email/types';
+import { CampaignAction } from '../utils/emailAudience';
+import { useEmailSettings } from '../hooks/useEmailSettings';
+import { EmailTemplatesTab } from '../components/email/templates/EmailTemplatesTab';
+import { EmailCampaignsTab } from '../components/email/campaigns/EmailCampaignsTab';
+import { EmailSuppressionsTab } from '../components/email/suppressions/EmailSuppressionsTab';
+import { useEmailSuppressions } from '../hooks/useEmailSuppressions';
+import { TemplateEditorView } from '../components/email/templates/TemplateEditorView';
+import { SendCampaignModal } from '../components/email/campaigns/SendCampaignModal';
+
+type ActiveTab = 'templates' | 'campaigns' | 'suppressions';
 
 export const AdminResend: React.FC = () => {
   const { addToast } = useToast();
+  const { templates, isLoading, isError, refetch, saveTemplate, deleteTemplate, duplicateTemplate, isSaving } = useEmailTemplates();
+  const campaigns = useEmailCampaigns();
+  const suppressions = useEmailSuppressions();
+  const emailSettings = useEmailSettings();
+  const [activeTab, setActiveTab] = useState<ActiveTab>('templates');
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editingTemplate, setEditingTemplate] = useState<EmailTemplate | null>(null);
+  const [sendModalOpen, setSendModalOpen] = useState(false);
+  const [initialSendTemplateId, setInitialSendTemplateId] = useState<string | null>(null);
+  const campaignsQuery = useSupabaseQuery<number>(['email-campaign-count'], async signal => {
+    const response = await supabase.from('email_campaigns').select('id', { count: 'exact', head: true }).abortSignal(signal);
+    return { data: response.count || 0, error: response.error, count: response.count };
+  });
+  const campaignCount = campaignsQuery.isLoading ? '…' : campaignsQuery.isError ? '—' : campaignsQuery.data?.data ?? 0;
 
-  const [isSending, setIsSending] = useState(false);
-
-  // Test email fields
-  const [fromEmail, setFromEmail] = useState('onboarding@resend.dev');
-  const [toEmail, setToEmail] = useState('cbjjs@saltonaweb.sh27.com.br');
-  const [subject, setSubject] = useState('Hello World');
-  const [htmlContent, setHtmlContent] = useState('<p>Congrats on sending your <strong>first email</strong>!</p>');
-
-  // Test result state
-  const [testResult, setTestResult] = useState<{ success: boolean; message: string; details?: any } | null>(null);
-
-  const handleSendTestEmail = async () => {
-    if (!toEmail.trim()) {
-      addToast('error', 'Por favor, insira o e-mail do destinatário.');
-      return;
-    }
-
-    setIsSending(true);
-    setTestResult(null);
-
-    try {
-      const { data, error } = await supabase.functions.invoke('send-test-email', {
-        body: {
-          from: fromEmail.trim(),
-          to: toEmail.trim(),
-          subject: subject.trim(),
-          html: htmlContent
-        }
-      });
-
-      if (error) {
-        throw error;
-      }
-
-      if (data && data.error) {
-        setTestResult({
-          success: false,
-          message: data.error,
-          details: data.details || data
-        });
-        addToast('error', 'Falha no envio do e-mail de teste.');
-      } else {
-        setTestResult({
-          success: true,
-          message: `E-mail enviado com sucesso! ID do envio: ${data?.id || 'N/A'}`,
-          details: data
-        });
-        addToast('success', 'E-mail de teste enviado com sucesso!');
-      }
-    } catch (err: any) {
-      console.error('Erro ao disparar e-mail:', err);
-      setTestResult({
-        success: false,
-        message: err.message || 'Erro desconhecido ao chamar a Edge Function.'
-      });
-      addToast('error', 'Erro ao disparar e-mail de teste.');
-    } finally {
-      setIsSending(false);
-    }
+  const openEditor = (template: EmailTemplate | null) => {
+    setEditingTemplate(template);
+    setEditorOpen(true);
+  };
+  const closeEditor = () => {
+    setEditorOpen(false);
+    setEditingTemplate(null);
+  };
+  const openSendModal = (template?: EmailTemplate) => {
+    setInitialSendTemplateId(template?.id || null);
+    setSendModalOpen(true);
+  };
+  const handleCampaignCreated = () => {
+    setSendModalOpen(false);
+    setInitialSendTemplateId(null);
+    setActiveTab('campaigns');
+    void campaigns.refetch();
+    void campaignsQuery.refetch();
   };
 
+  const handleDuplicate = async (template: EmailTemplate) => {
+    const result = await duplicateTemplate(template);
+    if (result.error) addToast('error', result.error);
+    else addToast('success', 'Template duplicado com sucesso.');
+  };
+
+  const handleDelete = async (template: EmailTemplate) => {
+    const result = await deleteTemplate(template.id);
+    if (result.error) addToast('error', result.error);
+    else addToast('success', 'Template excluído com sucesso.');
+  };
+
+  const handleControl = async (campaignId: string, action: CampaignAction) => {
+    const result = await campaigns.controlCampaign(campaignId, action);
+    if (result.error) {
+      addToast('error', result.error);
+      return;
+    }
+    const successMessages: Record<CampaignAction, string> = {
+      pause: 'Disparo pausado.',
+      resume: 'Disparo retomado.',
+      cancel: 'Disparo cancelado.',
+      'retry-failed': 'Falhas reenviadas para a fila.',
+    };
+    addToast('success', successMessages[action]);
+  };
+
+  if (editorOpen) {
+    return <TemplateEditorView key={editingTemplate?.id || 'new'} template={editingTemplate} isSaving={isSaving} onSave={saveTemplate} onBack={closeEditor} />;
+  }
+
   return (
-    <div className="space-y-12 animate-fadeIn pb-20 max-w-4xl mx-auto">
-      <div className="flex justify-between items-center">
+    <div className="space-y-6 pb-8">
+      <div className="text-xs font-medium text-gray-400 dark:text-gray-500">Administração <span className="mx-2">›</span><span className="text-gray-600 dark:text-gray-300">Disparo de E-mails</span></div>
+      <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
-          <h2 className="text-3xl font-black dark:text-white tracking-tight">Integração Resend</h2>
-          <p className="text-sm text-gray-500 font-medium">Teste o disparo automático de e-mails utilizando a Secret RESEND_API_KEY configurada no Supabase.</p>
+          <p className="mb-1 text-[10px] font-black uppercase tracking-[0.18em] text-cbjjs-blue dark:text-blue-300">Comunicação</p>
+          <h1 className="text-2xl font-black tracking-tight text-slate-800 dark:text-white sm:text-3xl">Disparo de E-mails</h1>
+          <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">Crie mensagens e mantenha sua comunidade conectada.</p>
         </div>
-      </div>
+        {activeTab !== 'suppressions' && <Button {...{ onClick: () => activeTab === 'templates' ? openEditor(null) : openSendModal() }} size="lg" icon={Plus} className="shrink-0 self-start sm:self-auto">{activeTab === 'templates' ? 'Novo template' : 'Novo disparo'}</Button>}
+      </header>
 
-      <div className="bg-white dark:bg-slate-800 p-8 md:p-12 rounded-[2.5rem] border border-gray-100 dark:border-gray-700 shadow-sm">
-        <div className="flex items-center gap-3 mb-8">
-          <div className="p-3 bg-green-50 dark:bg-green-900/20 rounded-2xl text-green-600">
-            <Send size={24} />
-          </div>
-          <div>
-            <span className="text-[10px] font-black text-green-600 uppercase tracking-[0.2em] block">Homologação</span>
-            <h3 className="text-lg font-black dark:text-white uppercase">Disparo de Teste</h3>
-          </div>
-        </div>
+      <Tabs items={[{ id: 'templates', label: 'Templates', count: templates.length }, { id: 'campaigns', label: 'Disparos', count: campaignCount }, { id: 'suppressions', label: 'Descadastros', count: suppressions.totalCount }]} active={activeTab} onChange={id => setActiveTab(id as ActiveTab)} ariaLabel="Seções do módulo de e-mail" />
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
-          <div>
-            <label className="text-xs font-bold text-gray-500 dark:text-gray-400 block mb-2">
-              Remetente (From)
-            </label>
-            <input
-              type="text"
-              value={fromEmail}
-              onChange={(e) => setFromEmail(e.target.value)}
-              placeholder="onboarding@resend.dev"
-              className="w-full px-5 py-4 bg-gray-50 dark:bg-slate-900 border-2 border-transparent focus:border-cbjjs-blue rounded-2xl outline-none text-sm font-bold transition-all dark:text-white"
-            />
-            <span className="text-[10px] text-gray-400 mt-1 block">
-              Use <strong>onboarding@resend.dev</strong> se estiver usando o domínio de teste do Resend.
-            </span>
-          </div>
-
-          <div>
-            <label className="text-xs font-bold text-gray-500 dark:text-gray-400 block mb-2">
-              Destinatário (To)
-            </label>
-            <input
-              type="email"
-              value={toEmail}
-              onChange={(e) => setToEmail(e.target.value)}
-              placeholder="cbjjs@saltonaweb.sh27.com.br"
-              className="w-full px-5 py-4 bg-gray-50 dark:bg-slate-900 border-2 border-transparent focus:border-cbjjs-blue rounded-2xl outline-none text-sm font-bold transition-all dark:text-white"
-            />
-            <span className="text-[10px] text-gray-400 mt-1 block">
-              E-mail que receberá o teste.
-            </span>
-          </div>
-        </div>
-
-        <div className="space-y-6 mb-6">
-          <div>
-            <label className="text-xs font-bold text-gray-500 dark:text-gray-400 block mb-2">
-              Assunto (Subject)
-            </label>
-            <input
-              type="text"
-              value={subject}
-              onChange={(e) => setSubject(e.target.value)}
-              placeholder="Hello World"
-              className="w-full px-5 py-4 bg-gray-50 dark:bg-slate-900 border-2 border-transparent focus:border-cbjjs-blue rounded-2xl outline-none text-sm font-bold transition-all dark:text-white"
-            />
-          </div>
-
-          <div>
-            <label className="text-xs font-bold text-gray-500 dark:text-gray-400 block mb-2">
-              Conteúdo HTML (HTML)
-            </label>
-            <textarea
-              value={htmlContent}
-              onChange={(e) => setHtmlContent(e.target.value)}
-              rows={6}
-              placeholder="<p>Congrats on sending your <strong>first email</strong>!</p>"
-              className="w-full p-5 bg-gray-50 dark:bg-slate-900 border-2 border-transparent focus:border-cbjjs-blue rounded-3xl outline-none text-sm font-bold transition-all dark:text-white font-mono"
-            />
-          </div>
-        </div>
-
-        <button
-          onClick={handleSendTestEmail}
-          disabled={isSending}
-          className="w-full py-4 bg-green-600 hover:bg-green-700 text-white rounded-2xl font-black text-xs uppercase tracking-widest shadow-lg shadow-green-500/20 active:scale-95 transition-all flex items-center justify-center gap-2"
-        >
-          {isSending ? <Loader2 className="animate-spin" size={18} /> : <Send size={18} />}
-          Enviar E-mail de Teste
-        </button>
-
-        {testResult && (
-          <div className={`mt-6 p-6 rounded-3xl border ${testResult.success ? 'bg-green-50 dark:bg-green-950/20 border-green-100 dark:border-green-900/50 text-green-800 dark:text-green-300' : 'bg-red-50 dark:bg-red-950/20 border-red-100 dark:border-red-900/50 text-red-800 dark:text-red-300'}`}>
-            <div className="flex items-start gap-3">
-              {testResult.success ? (
-                <CheckCircle2 className="text-green-600 shrink-0 mt-0.5" size={20} />
-              ) : (
-                <AlertCircle className="text-red-600 shrink-0 mt-0.5" size={20} />
-              )}
-              <div className="space-y-2 flex-1">
-                <h4 className="font-bold text-sm">
-                  {testResult.success ? 'Sucesso no Envio!' : 'Erro no Envio'}
-                </h4>
-                <p className="text-xs font-medium leading-relaxed">
-                  {testResult.message}
-                </p>
-                {testResult.details && (
-                  <pre className="text-[10px] font-mono bg-white/50 dark:bg-black/20 p-3 rounded-xl overflow-x-auto max-h-40">
-                    {JSON.stringify(testResult.details, null, 2)}
-                  </pre>
-                )}
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
+      {activeTab === 'templates' ? <EmailTemplatesTab
+        templates={templates}
+        isLoading={isLoading}
+        isError={isError}
+        onRetry={() => { void refetch(); }}
+        onEdit={openEditor}
+        onSend={openSendModal}
+        onDuplicate={template => void handleDuplicate(template)}
+        onDelete={template => void handleDelete(template)}
+        isSaving={isSaving}
+      /> : activeTab === 'campaigns' ? <EmailCampaignsTab
+        campaigns={campaigns.campaigns}
+        isLoading={campaigns.isLoading}
+        isError={campaigns.isError}
+        onRetry={() => { void campaigns.refetch(); }}
+        onControl={(campaignId, action) => { void handleControl(campaignId, action); }}
+        controllingId={campaigns.controllingId}
+        senderConfigured={emailSettings.isLoading ? null : emailSettings.isSenderConfigured}
+      /> : <EmailSuppressionsTab data={suppressions} campaigns={campaigns.campaigns} />}
+      {sendModalOpen && <SendCampaignModal templates={templates} initialTemplateId={initialSendTemplateId} onClose={() => { setSendModalOpen(false); setInitialSendTemplateId(null); }} onCreated={handleCampaignCreated} />}
     </div>
   );
 };

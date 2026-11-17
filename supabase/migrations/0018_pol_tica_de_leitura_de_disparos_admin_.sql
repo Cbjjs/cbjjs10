@@ -1,0 +1,1 @@
+CREATE POLICY "email_campaigns_admin_select" ON public.email_campaigns FOR SELECT TO authenticated USING (public.get_my_role() = 'ADMIN'::public.user_role);

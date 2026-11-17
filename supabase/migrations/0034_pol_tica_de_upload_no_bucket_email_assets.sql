@@ -1,0 +1,1 @@
+CREATE POLICY "Permitir upload para administradores - email-assets" ON storage.objects FOR INSERT TO authenticated WITH CHECK (bucket_id = 'email-assets' AND public.get_my_role() = 'ADMIN'::public.user_role);

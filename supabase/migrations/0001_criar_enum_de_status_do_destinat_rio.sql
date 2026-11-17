@@ -1,0 +1,1 @@
+CREATE TYPE public.email_recipient_status AS ENUM ('PENDING', 'SENDING', 'SENT', 'FAILED', 'SKIPPED', 'SUPPRESSED', 'CANCELLED');

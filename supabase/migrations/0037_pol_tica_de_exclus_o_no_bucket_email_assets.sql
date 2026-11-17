@@ -1,0 +1,1 @@
+CREATE POLICY "Permitir exclusão para administradores - email-assets" ON storage.objects FOR DELETE TO authenticated USING (bucket_id = 'email-assets' AND public.get_my_role() = 'ADMIN'::public.user_role);

@@ -1,4 +1,5 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts"
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.0'
 
 declare const Deno: any;
 
@@ -22,16 +23,48 @@ serve(async (req) => {
       })
     }
 
-    const body = await req.json()
-    const { apiKey: clientApiKey, from, to, subject, html } = body
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : ''
+    const supabaseAdmin = createClient(
+      Deno.env.get('SUPABASE_URL') ?? '',
+      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
+    )
+    const { data: { user: requester }, error: userError } = await supabaseAdmin.auth.getUser(token)
+    if (userError || !requester) {
+      return new Response(JSON.stringify({ error: "Sessão inválida" }), {
+        status: 401,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+      })
+    }
 
-    // Prioriza a Secret do Supabase (RESEND_API_KEY), com fallback para a chave enviada pelo cliente (se houver)
-    const apiKey = Deno.env.get('RESEND_API_KEY') || clientApiKey
+    const { data: profile } = await supabaseAdmin
+      .from('profiles')
+      .select('role')
+      .eq('id', requester.id)
+      .single()
+
+    if (profile?.role !== 'ADMIN') {
+      return new Response(JSON.stringify({ error: "Apenas administradores podem realizar esta ação" }), {
+        status: 403,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+      })
+    }
+
+    const body = await req.json()
+    const { from, to, subject, html } = body
+
+    if (typeof from !== 'string' || !from.trim() || typeof to !== 'string' || !to.trim()) {
+      return new Response(JSON.stringify({ error: "Preencha o remetente e o destinatário." }), {
+        status: 400,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+      })
+    }
+
+    const apiKey = Deno.env.get('RESEND_API_KEY')
 
     if (!apiKey) {
-      return new Response(JSON.stringify({ 
-        error: "Chave de API do Resend não configurada.", 
-        details: "Por favor, configure a Secret 'RESEND_API_KEY' no painel do Supabase (Project Settings -> Edge Functions -> Manage Secrets) ou insira uma chave temporária na tela." 
+      return new Response(JSON.stringify({
+        error: "Chave de API do Resend não configurada.",
+        details: "Configure a Secret 'RESEND_API_KEY' no Supabase (Project Settings -> Edge Functions -> Manage Secrets)."
       }), {
         status: 400,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' }
@@ -47,8 +80,8 @@ serve(async (req) => {
         'Authorization': `Bearer ${apiKey.trim()}`
       },
       body: JSON.stringify({
-        from: from || 'onboarding@resend.dev',
-        to: to || 'cbjjs@saltonaweb.sh27.com.br',
+        from,
+        to,
         subject: subject || 'Hello World',
         html: html || '<p>Congrats on sending your <strong>first email</strong>!</p>'
       })

@@ -1,0 +1,1 @@
+create unique index if not exists email_campaigns_request_id_key on public.email_campaigns (request_id) where request_id is not null;

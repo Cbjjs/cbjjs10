@@ -1,0 +1,1 @@
+CREATE POLICY "email_suppressions_admin_delete" ON public.email_suppressions FOR DELETE TO authenticated USING (public.get_my_role() = 'ADMIN'::public.user_role);

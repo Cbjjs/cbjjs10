@@ -1,0 +1,1 @@
+CREATE INDEX email_campaign_recipients_queue_idx ON public.email_campaign_recipients (campaign_id, status, id);

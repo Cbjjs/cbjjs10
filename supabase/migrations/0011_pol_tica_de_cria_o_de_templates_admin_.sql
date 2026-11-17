@@ -1,0 +1,1 @@
+CREATE POLICY "email_templates_admin_insert" ON public.email_templates FOR INSERT TO authenticated WITH CHECK (public.get_my_role() = 'ADMIN'::public.user_role);

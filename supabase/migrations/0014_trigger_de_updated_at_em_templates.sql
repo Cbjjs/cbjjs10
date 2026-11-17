@@ -1,0 +1,1 @@
+CREATE TRIGGER on_email_templates_updated BEFORE UPDATE ON public.email_templates FOR EACH ROW EXECUTE FUNCTION public.handle_updated_at();

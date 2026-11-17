@@ -1,0 +1,1 @@
+revoke all on table public.email_campaigns, public.email_campaign_recipients from anon;

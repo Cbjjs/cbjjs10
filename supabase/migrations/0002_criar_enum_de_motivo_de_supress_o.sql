@@ -1,0 +1,1 @@
+CREATE TYPE public.email_suppression_reason AS ENUM ('UNSUBSCRIBE', 'BOUNCE', 'COMPLAINT', 'MANUAL');

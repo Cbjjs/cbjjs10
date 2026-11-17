@@ -1,0 +1,1 @@
+GRANT SELECT ON TABLE public.email_campaign_recipients TO authenticated;

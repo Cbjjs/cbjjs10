@@ -18,7 +18,11 @@ export function useSupabaseQuery<T>(
       });
       
       if (result.error) {
-        console.error(`[QUERY] Falha na busca ${label}:`, result.error.message);
+        // Cancelamento (troca de tela ou refetch do TanStack Query) não é falha real.
+        const isCancellation = signal.aborted || /abort/i.test(String(result.error.message || ''));
+        if (!isCancellation) {
+          console.error(`[QUERY] Falha na busca ${label}:`, result.error.message);
+        }
         throw new Error(result.error.message || 'Erro de conexão com o servidor.');
       }
       

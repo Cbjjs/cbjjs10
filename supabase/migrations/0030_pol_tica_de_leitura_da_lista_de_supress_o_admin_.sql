@@ -1,0 +1,1 @@
+CREATE POLICY "email_suppressions_admin_select" ON public.email_suppressions FOR SELECT TO authenticated USING (public.get_my_role() = 'ADMIN'::public.user_role);

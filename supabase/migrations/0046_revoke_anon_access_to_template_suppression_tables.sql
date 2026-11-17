@@ -1,0 +1,1 @@
+revoke all on table public.email_templates, public.email_suppressions from anon;

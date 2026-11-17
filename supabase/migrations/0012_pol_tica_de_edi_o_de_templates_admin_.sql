@@ -1,0 +1,1 @@
+CREATE POLICY "email_templates_admin_update" ON public.email_templates FOR UPDATE TO authenticated USING (public.get_my_role() = 'ADMIN'::public.user_role) WITH CHECK (public.get_my_role() = 'ADMIN'::public.user_role);

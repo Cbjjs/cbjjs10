@@ -1,0 +1,1 @@
+CREATE POLICY "email_suppressions_admin_insert" ON public.email_suppressions FOR INSERT TO authenticated WITH CHECK (public.get_my_role() = 'ADMIN'::public.user_role);

@@ -1,0 +1,1 @@
+ALTER TABLE public.email_suppressions ENABLE ROW LEVEL SECURITY;

@@ -1,0 +1,1 @@
+revoke insert, update, delete, truncate, trigger, references on table public.email_campaigns, public.email_campaign_recipients from authenticated;

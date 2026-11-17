@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Save, RefreshCw, Loader2, Settings, CreditCard, Layout, Eye, EyeOff, Award, RotateCcw } from 'lucide-react';
+import { Save, RefreshCw, Loader2, Settings, CreditCard, Layout, Eye, EyeOff, Award, RotateCcw, Mail } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useToast } from '../context/ToastContext';
 import { AdminListSkeleton, AdminErrorState } from '../components/AdminShared';
@@ -17,6 +17,10 @@ export const AdminSettings: React.FC = () => {
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [beltMappings, setBeltMappings] = useState<Record<string, string>>(DEFAULT_BELT_MAPPINGS);
   const [isSavingBelts, setIsSavingBelts] = useState(false);
+  const [emailSettings, setEmailSettings] = useState({
+    fromName: '', fromEmail: '', replyTo: '', batchSize: '200', dailyLimit: '90', ratePerSecond: '8', unsubscribeFooter: '',
+  });
+  const [isSavingEmailSettings, setIsSavingEmailSettings] = useState(false);
 
   const { data: settingsData, isLoading: loadingSettings, isError: errorState, refetch } = useSupabaseQuery<Setting[]>(
     ['admin-settings'],
@@ -45,6 +49,27 @@ export const AdminSettings: React.FC = () => {
       }
     }
   }, [settings]);
+
+  // Compara apenas os valores de e-mail vindos do servidor: assim um refetch em segundo plano
+  // não apaga o que o administrador está digitando.
+  const emailSettingsSignature = settings
+    .filter(setting => setting.key.startsWith('email_'))
+    .map(setting => `${setting.key}=${setting.value}`)
+    .sort()
+    .join('|');
+
+  useEffect(() => {
+    const value = (key: string, fallback = '') => settings.find(setting => setting.key === key)?.value ?? fallback;
+    setEmailSettings({
+      fromName: value('email_from_name'),
+      fromEmail: value('email_from_email'),
+      replyTo: value('email_reply_to'),
+      batchSize: value('email_batch_size', '200'),
+      dailyLimit: value('email_daily_limit', '90'),
+      ratePerSecond: value('email_rate_per_second', '8'),
+      unsubscribeFooter: value('email_unsubscribe_footer'),
+    });
+  }, [emailSettingsSignature]);
 
   const handleUpdateSetting = async (key: string, newValue: string) => {
       setSavingKey(key);
@@ -85,6 +110,33 @@ export const AdminSettings: React.FC = () => {
       addToast('error', err.message || "Erro ao salvar mapeamento de faixas.");
     } finally {
       setIsSavingBelts(false);
+    }
+  };
+
+  const handleSaveEmailSettings = async () => {
+    setIsSavingEmailSettings(true);
+    const positiveInteger = (value: string, fallback: number) => {
+      const parsed = Number(value);
+      return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
+    };
+    const values = [
+      ['email_from_name', emailSettings.fromName],
+      ['email_from_email', emailSettings.fromEmail.trim()],
+      ['email_reply_to', emailSettings.replyTo.trim()],
+      ['email_batch_size', String(positiveInteger(emailSettings.batchSize, 200))],
+      ['email_daily_limit', String(positiveInteger(emailSettings.dailyLimit, 90))],
+      ['email_rate_per_second', String(positiveInteger(emailSettings.ratePerSecond, 8))],
+      ['email_unsubscribe_footer', emailSettings.unsubscribeFooter],
+    ];
+    try {
+      const { error } = await supabase.from('system_settings').upsert(values.map(([key, value]) => ({ key, value, updated_at: new Date().toISOString() })));
+      if (error) throw error;
+      addToast('success', 'Configurações de disparo salvas com sucesso!');
+      void refetch();
+    } catch (err) {
+      addToast('error', err instanceof Error ? err.message : 'Erro ao salvar configurações de disparo.');
+    } finally {
+      setIsSavingEmailSettings(false);
     }
   };
 
@@ -224,13 +276,35 @@ export const AdminSettings: React.FC = () => {
                        </div>
                    </section>
 
+                   <section className="bg-white dark:bg-slate-800 p-8 rounded-[2.5rem] border border-gray-100 dark:border-gray-700 shadow-sm">
+                       <div className="flex flex-col gap-4 border-b border-gray-100 pb-6 dark:border-gray-700 sm:flex-row sm:items-center sm:justify-between">
+                           <div>
+                               <div className="mb-1 flex items-center gap-3"><Mail className="text-cbjjs-blue" size={24} /><h3 className="text-xl font-black uppercase tracking-tight dark:text-white">Disparo de E-mails</h3></div>
+                               <p className="text-xs font-medium text-gray-500">Configure o remetente e os limites usados pelo motor de envio.</p>
+                           </div>
+                           <button type="button" onClick={() => void handleSaveEmailSettings()} disabled={isSavingEmailSettings} className="inline-flex items-center justify-center gap-2 rounded-2xl bg-cbjjs-blue px-6 py-3 text-xs font-black uppercase tracking-widest text-white shadow-lg shadow-blue-500/20 transition-all hover:bg-blue-800 disabled:opacity-50">
+                               {isSavingEmailSettings ? <Loader2 className="animate-spin" size={16} /> : <Save size={16} />} Salvar
+                           </button>
+                       </div>
+                       {!emailSettings.fromEmail.trim() && <p role="status" className="mt-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">Nenhuma campanha será enviada até que o endereço do remetente seja preenchido.</p>}
+                       <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2">
+                           <label className="space-y-2"><span className="block text-xs font-bold text-gray-700 dark:text-gray-300">Nome do remetente</span><input type="text" value={emailSettings.fromName} onChange={event => setEmailSettings(prev => ({ ...prev, fromName: event.target.value }))} className="w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-slate-800 outline-none focus:border-cbjjs-blue focus:ring-2 focus:ring-cbjjs-blue/10 dark:border-slate-700 dark:bg-slate-900 dark:text-white" /></label>
+                           <label className="space-y-2"><span className="block text-xs font-bold text-gray-700 dark:text-gray-300">Endereço do remetente</span><input type="email" value={emailSettings.fromEmail} onChange={event => setEmailSettings(prev => ({ ...prev, fromEmail: event.target.value }))} className="w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-slate-800 outline-none focus:border-cbjjs-blue focus:ring-2 focus:ring-cbjjs-blue/10 dark:border-slate-700 dark:bg-slate-900 dark:text-white" /><span className="block text-[11px] text-gray-500 dark:text-gray-400">O domínio do endereço precisa estar verificado no Resend.</span></label>
+                           <label className="space-y-2"><span className="block text-xs font-bold text-gray-700 dark:text-gray-300">Endereço para resposta</span><input type="email" value={emailSettings.replyTo} onChange={event => setEmailSettings(prev => ({ ...prev, replyTo: event.target.value }))} className="w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-slate-800 outline-none focus:border-cbjjs-blue focus:ring-2 focus:ring-cbjjs-blue/10 dark:border-slate-700 dark:bg-slate-900 dark:text-white" /></label>
+                           <label className="space-y-2"><span className="block text-xs font-bold text-gray-700 dark:text-gray-300">Tamanho do lote</span><input type="number" min={1} value={emailSettings.batchSize} onChange={event => setEmailSettings(prev => ({ ...prev, batchSize: event.target.value }))} className="w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-slate-800 outline-none focus:border-cbjjs-blue focus:ring-2 focus:ring-cbjjs-blue/10 dark:border-slate-700 dark:bg-slate-900 dark:text-white" /><span className="block text-[11px] text-gray-500 dark:text-gray-400">Quantidade de e-mails enviados por execução do motor.</span></label>
+                           <label className="space-y-2"><span className="block text-xs font-bold text-gray-700 dark:text-gray-300">Limite diário</span><input type="number" min={1} value={emailSettings.dailyLimit} onChange={event => setEmailSettings(prev => ({ ...prev, dailyLimit: event.target.value }))} className="w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-slate-800 outline-none focus:border-cbjjs-blue focus:ring-2 focus:ring-cbjjs-blue/10 dark:border-slate-700 dark:bg-slate-900 dark:text-white" /><span className="block text-[11px] text-gray-500 dark:text-gray-400">Total de e-mails enviados por dia.</span></label>
+                           <label className="space-y-2"><span className="block text-xs font-bold text-gray-700 dark:text-gray-300">Taxa de envio</span><input type="number" min={1} value={emailSettings.ratePerSecond} onChange={event => setEmailSettings(prev => ({ ...prev, ratePerSecond: event.target.value }))} className="w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-slate-800 outline-none focus:border-cbjjs-blue focus:ring-2 focus:ring-cbjjs-blue/10 dark:border-slate-700 dark:bg-slate-900 dark:text-white" /><span className="block text-[11px] text-gray-500 dark:text-gray-400">Quantidade máxima de e-mails por segundo.</span></label>
+                           <label className="space-y-2 md:col-span-2"><span className="block text-xs font-bold text-gray-700 dark:text-gray-300">Rodapé de descadastro</span><textarea rows={4} value={emailSettings.unsubscribeFooter} onChange={event => setEmailSettings(prev => ({ ...prev, unsubscribeFooter: event.target.value }))} className="w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-slate-800 outline-none focus:border-cbjjs-blue focus:ring-2 focus:ring-cbjjs-blue/10 dark:border-slate-700 dark:bg-slate-900 dark:text-white" /></label>
+                       </div>
+                   </section>
+
                    <section>
                         <div className="flex items-center gap-3 mb-6">
                            <Layout className="text-cbjjs-blue" size={24} />
                            <h3 className="text-lg font-black uppercase tracking-widest dark:text-white">Conteúdo do Site</h3>
                         </div>
                         <div className="grid grid-cols-1 gap-6">
-                            {settings.filter(s => !s.key.includes('plan_') && s.key !== 'belt_display_mappings' && s.key !== 'registration_fee' && s.key !== 'resend_api_key').map(s => (
+                            {settings.filter(s => !s.key.includes('plan_') && !s.key.startsWith('email_') && s.key !== 'belt_display_mappings' && s.key !== 'registration_fee' && s.key !== 'resend_api_key').map(s => (
                                 <div key={s.key} className="bg-white dark:bg-slate-800 p-8 rounded-[2.5rem] border border-gray-100 dark:border-gray-700 shadow-sm group hover:border-cbjjs-blue transition-all">
                                     <label className="text-[10px] font-black text-cbjjs-blue uppercase tracking-widest block mb-4 flex items-center gap-2">
                                         <div className="w-1.5 h-1.5 bg-cbjjs-blue rounded-full"></div>

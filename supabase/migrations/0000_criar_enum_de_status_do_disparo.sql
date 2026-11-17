@@ -1,0 +1,1 @@
+CREATE TYPE public.email_campaign_status AS ENUM ('SCHEDULED', 'RUNNING', 'PAUSED', 'COMPLETED', 'FAILED', 'CANCELLED');

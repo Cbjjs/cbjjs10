@@ -1,0 +1,1 @@
+grant select on table public.app_secrets to service_role;

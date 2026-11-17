@@ -1,0 +1,1 @@
+GRANT USAGE, SELECT ON SEQUENCE public.email_campaign_recipients_id_seq TO service_role;

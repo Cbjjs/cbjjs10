@@ -1,0 +1,1 @@
+revoke truncate, trigger, references on table public.email_templates, public.email_suppressions from authenticated;

@@ -1,0 +1,1 @@
+GRANT SELECT, INSERT, DELETE ON TABLE public.email_suppressions TO authenticated;

@@ -1,0 +1,1 @@
+CREATE TRIGGER on_email_campaigns_updated BEFORE UPDATE ON public.email_campaigns FOR EACH ROW EXECUTE FUNCTION public.handle_updated_at();

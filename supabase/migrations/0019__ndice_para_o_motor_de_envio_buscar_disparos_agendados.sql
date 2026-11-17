@@ -1,0 +1,1 @@
+CREATE INDEX email_campaigns_status_scheduled_idx ON public.email_campaigns (status, scheduled_at);

@@ -1,0 +1,1 @@
+alter table public.app_secrets enable row level security;
