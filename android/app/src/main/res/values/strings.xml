@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Cbjjs</string>
+    <string name="title_activity_main">Cbjjs</string>
+    <string name="package_name">com.example.cbjjs</string>
+    <string name="custom_url_scheme">com.example.cbjjs</string>
+</resources>
