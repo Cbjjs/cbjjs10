@@ -1,0 +1,1 @@
+REVOKE EXECUTE ON FUNCTION public.ensure_annual_renewals(integer) FROM anon, authenticated

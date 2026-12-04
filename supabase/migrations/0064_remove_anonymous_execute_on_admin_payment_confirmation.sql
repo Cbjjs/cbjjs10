@@ -1,0 +1,1 @@
+REVOKE EXECUTE ON FUNCTION public.admin_confirm_annual_payment(uuid, uuid, text) FROM anon

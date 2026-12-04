@@ -1,0 +1,1 @@
+DROP FUNCTION IF EXISTS public.repair_annual_membership_consistency()

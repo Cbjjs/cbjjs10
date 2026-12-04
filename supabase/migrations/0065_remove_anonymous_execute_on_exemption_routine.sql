@@ -1,0 +1,1 @@
+REVOKE EXECUTE ON FUNCTION public.grant_annual_membership_exemption(uuid, text, uuid) FROM anon
