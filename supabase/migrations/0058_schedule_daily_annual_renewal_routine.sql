@@ -1,0 +1,1 @@
+select cron.schedule('ensure-annual-renewals', '15 3 * * *', $$select public.ensure_annual_renewals(30)$$)

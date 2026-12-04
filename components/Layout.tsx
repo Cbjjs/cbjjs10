@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
-import { Role } from '../types';
+import { NavigationIntent, Role } from '../types';
 import { SidebarProfile } from './SidebarProfile';
 import { AnnualMembershipRenewalBanner } from './AnnualMembershipRenewalBanner';
 import {
@@ -11,7 +11,7 @@ import {
 interface LayoutProps {
   children: React.ReactNode;
   activePage: string;
-  onNavigate: (page: string) => void;
+  onNavigate: (page: string, intent?: NavigationIntent) => void;
 }
 
 export const Layout: React.FC<LayoutProps> = ({ children, activePage, onNavigate }) => {

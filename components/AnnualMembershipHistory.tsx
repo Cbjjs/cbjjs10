@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   AlertCircle,
   CalendarDays,
@@ -10,6 +10,7 @@ import {
   UserRound,
   X
 } from 'lucide-react';
+import { StatTile } from './ui';
 import { useAuth } from '../context/AuthContext';
 import { useSupabaseQuery } from '../hooks/useSupabaseQuery';
 import { supabase } from '../lib/supabase';
@@ -269,6 +270,27 @@ export const AnnualMembershipHistory: React.FC<AnnualMembershipHistoryProps> = (
 
   const items = queryData?.data || [];
 
+  const summary = useMemo(() => {
+    const paidCount = items.filter(item =>
+      item.membership.paymentStatus === AnnualMembershipPaymentStatus.PAID
+    ).length;
+
+    const periods = Array.from(new Set(items.map(item => item.membership.membershipPeriod)))
+      .sort((a, b) => b - a);
+
+    const ownDates = items
+      .filter(item => Boolean(item.membership.profileId))
+      .map(item => item.membership.validFrom || item.membership.createdAt)
+      .filter((value): value is string => Boolean(value))
+      .sort();
+
+    return {
+      paidCount,
+      periods,
+      memberSince: ownDates[0] || null
+    };
+  }, [items]);
+
   if (!user) return null;
 
   return (
@@ -282,6 +304,29 @@ export const AnnualMembershipHistory: React.FC<AnnualMembershipHistoryProps> = (
           <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Filiações e carteirinhas de cada período, incluindo seus dependentes.</p>
         </div>
       </div>
+
+      {items.length > 0 ? (
+        <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <StatTile
+            label="Afiliado desde"
+            value={formatDate(summary.memberSince)}
+            icon={CalendarDays}
+            hint="Início da sua primeira filiação anual registrada."
+          />
+          <StatTile
+            label="Anuidades pagas"
+            value={summary.paidCount}
+            icon={CheckCircle2}
+            hint="Pagamentos anuais confirmados, incluindo dependentes."
+          />
+          <StatTile
+            label="Períodos registrados"
+            value={summary.periods.length}
+            icon={History}
+            hint={summary.periods.length > 0 ? summary.periods.map(period => `Período ${period}`).join(' • ') : undefined}
+          />
+        </div>
+      ) : null}
 
       {isLoading ? (
         <div className="flex items-center justify-center rounded-2xl border border-gray-200 bg-white p-8 text-sm text-gray-500 shadow-sm dark:border-slate-700 dark:bg-slate-900 dark:text-gray-400">

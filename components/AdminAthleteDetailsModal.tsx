@@ -3,12 +3,20 @@
 import React, { useState } from 'react';
 import { X, FileText, ExternalLink, AlertTriangle, Loader2, CheckCircle, Edit, Camera, CreditCard, Award, Baby, KeyRound, Save, Download, Trash2 } from 'lucide-react';
 import { User, DocumentStatus, PaymentStatus, Role } from '../types';
+import { describeAnnualSummary } from '../utils/annualMembership';
 import { modalLabelClass, modalInputClass } from './AdminShared';
 import { AthleteFullDataAccordion } from './admin/AthleteFullDataAccordion';
 import { supabase } from '../lib/supabase';
 import { useToast } from '../context/ToastContext';
 import { userService } from '../services/userService';
 import { useAuth } from '../context/AuthContext';
+
+const annualToneClasses = {
+    ok: 'text-green-600',
+    warn: 'text-amber-600',
+    danger: 'text-red-600',
+    info: 'text-indigo-600'
+} as const;
 
 interface AdminAthleteDetailsModalProps {
     isOpen: boolean;
@@ -107,6 +115,12 @@ export const AdminAthleteDetailsModal: React.FC<AdminAthleteDetailsModalProps> =
         (user.documents.belt?.status === DocumentStatus.APPROVED || !user.documents.belt);
 
     const isFullyApproved = user.isFederationApproved || (allDocsApproved && user.paymentStatus === PaymentStatus.PAID);
+
+    const annualDescriptor = user.annualMembership
+        ? describeAnnualSummary(user.annualMembership, user.paymentStatus === PaymentStatus.PAID)
+        : null;
+    const showPaymentAction = user.paymentStatus !== PaymentStatus.PAID ||
+        Boolean(user.annualMembership && (user.annualMembership.needsPayment || user.annualMembership.isExpired));
 
     const getStatusLabel = (status: DocumentStatus) => {
         switch(status) {
@@ -228,14 +242,24 @@ export const AdminAthleteDetailsModal: React.FC<AdminAthleteDetailsModalProps> =
                                     {user.paymentStatus === PaymentStatus.PAID ? 'PAGO' : 'PENDENTE'}
                                 </span>
                             </div>
-                            {user.paymentStatus !== PaymentStatus.PAID && (
-                                <button 
-                                    onClick={() => onMarkAsPaid(user.id)} 
+                            {annualDescriptor && (
+                                <span className={`text-[9px] md:text-[10px] font-black uppercase w-fit ${annualToneClasses[annualDescriptor.tone]}`}>
+                                    Anuidade {annualDescriptor.period}: {annualDescriptor.label}
+                                </span>
+                            )}
+                            {annualDescriptor?.validUntilLabel ? (
+                                <span className="text-[9px] font-bold uppercase text-gray-400">
+                                    Válida até {annualDescriptor.validUntilLabel}
+                                </span>
+                            ) : null}
+                            {showPaymentAction && (
+                                <button
+                                    onClick={() => onMarkAsPaid(user.id)}
                                     disabled={processingId === `${user.id}-payment`}
                                     className="text-[9px] md:text-[10px] font-black text-cbjjs-blue hover:underline flex items-center gap-1"
                                 >
                                     {processingId === `${user.id}-payment` ? <Loader2 className="animate-spin" size={10}/> : <CreditCard size={10}/>}
-                                    Liberar Pago
+                                    {user.annualMembership?.needsPayment || user.annualMembership?.isExpired ? 'Confirmar Renovação' : 'Liberar Pago'}
                                 </button>
                             )}
                         </div>

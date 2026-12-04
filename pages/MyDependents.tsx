@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { Belt, PaymentStatus, DocumentStatus } from '../types';
+import { Belt, NavigationIntent, PaymentStatus, DocumentStatus } from '../types';
+import { describeAnnualSummary } from '../utils/annualMembership';
 import { BRAZIL_STATES } from '../constants';
 import { formatCPF } from '../utils/validators';
 import { UserPlus, Plus, RefreshCw, Smartphone, Printer, Eye, ChevronLeft, Loader2, User as UserIcon, Calendar as CalendarIcon, Award, CheckCircle, CreditCard, Camera, Save, FileText, Building, Clock, AlertCircle, MapPin, Search, ShieldCheck } from 'lucide-react';
@@ -13,7 +14,12 @@ import { PaymentInviteModal, PaymentPlanOption } from '../components/PaymentInvi
 import { BillingDataModal } from '../components/BillingDataModal';
 import { supabase } from '../lib/supabase';
 
-export const MyDependents: React.FC = () => {
+interface MyDependentsProps {
+    navigationIntent?: NavigationIntent | null;
+    onIntentConsumed?: () => void;
+}
+
+export const MyDependents: React.FC<MyDependentsProps> = ({ navigationIntent, onIntentConsumed }) => {
     const { user, refreshProfile } = useAuth();
     const { addToast } = useToast();
     
@@ -51,6 +57,20 @@ export const MyDependents: React.FC = () => {
         };
         fetchPlans();
     }, []);
+
+    // Aviso de renovação do dependente abre a cobrança diretamente
+    useEffect(() => {
+        if (!navigationIntent || navigationIntent.action !== 'renew-membership') return;
+        if (navigationIntent.dependentId) {
+            const target = myChildren.find(child => child.id === navigationIntent.dependentId);
+            if (!target) return; // aguarda o carregamento da lista de filhos
+            setSelectedChild(target);
+            setView('DETAILS');
+        }
+        setIsRenewal(true);
+        setIsInviteModalOpen(true);
+        onIntentConsumed?.();
+    }, [navigationIntent, myChildren, onIntentConsumed, setSelectedChild, setView]);
 
     const onInvitePay = (plan: PaymentPlanOption) => {
         setSelectedPlan(plan);
@@ -315,8 +335,23 @@ export const MyDependents: React.FC = () => {
                                 <div className="bg-white dark:bg-slate-800 p-8 rounded-[2.5rem] shadow-sm border border-gray-100 dark:border-slate-700">
                                     <h3 className="font-bold text-gray-800 dark:text-white mb-4 flex items-center gap-2"><Award className="text-cbjjs-gold" size={18} /> Situação Federação</h3>
                                     <div className="space-y-6">
-                                        <div className="flex justify-between items-center"><span className="text-[10px] font-black text-gray-500 uppercase tracking-widest">Pagamento 2026</span><span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase ${selectedChild.paymentStatus === PaymentStatus.PAID ? 'text-green-600' : 'text-red-500'}`}>{selectedChild.paymentStatus === PaymentStatus.PAID ? 'Confirmado' : 'Pendente'}</span></div>
-                                        {selectedChild.paymentStatus !== PaymentStatus.PAID && (<button onClick={() => setIsInviteModalOpen(true)} className="w-full py-4 bg-cbjjs-green text-white rounded-xl font-black text-xs uppercase tracking-widest flex items-center justify-center gap-2 animate-pulse-green"><CreditCard size={16} /> Pagar Anuidade</button>)}
+                                        {(() => {
+                                            const annual = describeAnnualSummary(selectedChild.annualMembership ?? null, selectedChild.paymentStatus === PaymentStatus.PAID);
+                                            const toneClass = annual.tone === 'ok' ? 'text-green-600' : annual.tone === 'warn' ? 'text-amber-600' : annual.tone === 'info' ? 'text-indigo-600' : 'text-red-500';
+                                            return (
+                                                <>
+                                                    <div className="flex justify-between items-center">
+                                                        <span className="text-[10px] font-black text-gray-500 uppercase tracking-widest">Anuidade {annual.period}</span>
+                                                        <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase ${toneClass}`}>{annual.label}</span>
+                                                    </div>
+                                                    {annual.showPay && (
+                                                        <button onClick={() => { setIsRenewal(Boolean(selectedChild.annualMembership)); setIsInviteModalOpen(true); }} className="w-full py-4 bg-cbjjs-green text-white rounded-xl font-black text-xs uppercase tracking-widest flex items-center justify-center gap-2 animate-pulse-green">
+                                                            <CreditCard size={16} /> {selectedChild.annualMembership?.needsPayment ? 'Pagar Renovação' : selectedChild.annualMembership ? 'Renovar Anuidade' : 'Pagar Anuidade'}
+                                                        </button>
+                                                    )}
+                                                </>
+                                            );
+                                        })()}
                                         
                                         <div className="pt-6 border-t dark:border-slate-700">
                                             <h3 className="font-bold text-gray-800 dark:text-white mb-4 flex items-center gap-2">

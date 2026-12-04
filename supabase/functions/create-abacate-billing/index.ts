@@ -138,6 +138,17 @@ const getAnnualOwner = async (
 
 const currentPeriod = () => new Date().getUTCFullYear()
 
+const todayDateOnly = () => new Date().toISOString().slice(0, 10)
+
+// O ciclo anual e identificado pelo ano do pagamento. Quando ja existe historico,
+// o proximo ciclo nunca reutiliza um periodo ja registrado, o que permite renovar
+// antes da virada do ano sem colidir com a filiacao vigente.
+const resolveMembershipPeriod = (latestPeriod: number | null) => {
+  const year = currentPeriod()
+  if (latestPeriod === null || !Number.isFinite(latestPeriod)) return year
+  return Math.max(year, latestPeriod + 1)
+}
+
 const getExistingProviderData = async (apiKey: string, externalId: string) => {
   const response = await fetch('https://api.abacatepay.com/v2/checkouts', {
     method: 'GET',
@@ -205,32 +216,45 @@ const findOrCreateMembership = async (
     const ownerData = await getAnnualOwner(supabaseAdmin, userId, dependentId)
     owner = ownerData.owner
     customer = ownerData.customer
-    const period = currentPeriod()
     const ownerColumn = owner.profileId ? 'profile_id' : 'dependent_id'
     const ownerId = owner.profileId || owner.dependentId
-    const { data: existing, error: existingError } = await supabaseAdmin
+
+    // 1) Reaproveita a renovacao ja reservada (criada automaticamente pelo sistema) para este titular
+    const { data: pendingMembership, error: pendingMembershipError } = await supabaseAdmin
       .from('annual_memberships')
       .select('*')
       .eq(ownerColumn, ownerId)
-      .eq('membership_period', period)
+      .eq('status', 'PENDING')
+      .eq('payment_status', 'PENDING')
+      .order('membership_period', { ascending: false })
+      .limit(1)
       .maybeSingle()
-    if (existingError) throw new HttpError(500, 'Não foi possível consultar a filiação anual')
-    if (existing) {
-      if (existing.payment_status === 'EXEMPT') throw new HttpError(409, 'Esta filiação é isenta e não deve gerar cobrança')
-      if (existing.status !== 'PENDING' || existing.payment_status !== 'PENDING') {
-        throw new HttpError(409, 'A filiação anual deste período já está ativa')
-      }
-      membership = existing
+    if (pendingMembershipError) throw new HttpError(500, 'Não foi possível consultar a filiação anual')
+
+    if (pendingMembership) {
+      membership = pendingMembership
     } else {
       const { data: history, error: historyError } = await supabaseAdmin
         .from('annual_memberships')
-        .select('membership_period, status, payment_status')
+        .select('membership_period, status, payment_status, valid_until')
         .eq(ownerColumn, ownerId)
-        .lt('membership_period', period)
-        .in('status', ['ACTIVE', 'EXPIRED'])
+        .order('membership_period', { ascending: false })
         .limit(1)
       if (historyError) throw new HttpError(500, 'Não foi possível consultar o histórico anual')
-      const membershipType = history && history.length > 0 ? 'RENEWAL' : 'INITIAL'
+
+      const latest = history && history.length > 0 ? history[0] : null
+
+      if (
+        latest &&
+        latest.status === 'ACTIVE' &&
+        latest.payment_status === 'EXEMPT' &&
+        (!latest.valid_until || String(latest.valid_until) >= todayDateOnly())
+      ) {
+        throw new HttpError(409, 'Esta filiação é isenta e não deve gerar cobrança')
+      }
+
+      const membershipType = latest ? 'RENEWAL' : 'INITIAL'
+      const period = resolveMembershipPeriod(latest ? Number(latest.membership_period) : null)
       const { data: created, error: createError } = await supabaseAdmin
         .from('annual_memberships')
         .insert({
@@ -252,6 +276,10 @@ const findOrCreateMembership = async (
             .eq('membership_period', period)
             .maybeSingle()
           if (!raced) throw new HttpError(409, 'Não foi possível reservar a filiação anual')
+          if (raced.payment_status === 'EXEMPT') throw new HttpError(409, 'Esta filiação é isenta e não deve gerar cobrança')
+          if (raced.status !== 'PENDING' || raced.payment_status !== 'PENDING') {
+            throw new HttpError(409, 'A filiação anual deste período já está ativa')
+          }
           membership = raced
         } else {
           throw new HttpError(500, 'Não foi possível criar a filiação anual')

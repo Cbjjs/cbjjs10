@@ -66,6 +66,48 @@ const ensureAnnualSnapshot = async (supabaseAdmin: SupabaseAdmin, membershipId: 
   }
 }
 
+// Mantem a filiacao anual coerente quando a confirmacao chega pelo fluxo legado
+// (sem membershipId/transactionId), evitando perfis pagos com filiacao pendente.
+const activatePendingAnnualMembership = async (
+  supabaseAdmin: SupabaseAdmin,
+  owner: { profileId: string | null; dependentId: string | null },
+  confirmedAt: string
+) => {
+  const ownerColumn = owner.profileId ? 'profile_id' : 'dependent_id'
+  const ownerId = owner.profileId || owner.dependentId
+  if (!ownerId) return
+
+  const { data: pending, error } = await supabaseAdmin
+    .from('annual_memberships')
+    .select('id')
+    .eq(ownerColumn, ownerId)
+    .eq('status', 'PENDING')
+    .eq('payment_status', 'PENDING')
+    .order('membership_period', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  if (error) throw new HttpError(500, 'Não foi possível consultar a filiação anual')
+  if (!pending) return
+
+  const validFrom = dateOnly(new Date(confirmedAt))
+  const validUntil = dateOnly(addOneYear(new Date(confirmedAt)))
+  const { error: activationError } = await supabaseAdmin
+    .from('annual_memberships')
+    .update({
+      status: 'ACTIVE',
+      payment_status: 'PAID',
+      valid_from: validFrom,
+      valid_until: validUntil,
+      activated_at: confirmedAt
+    })
+    .eq('id', pending.id)
+    .eq('status', 'PENDING')
+    .neq('payment_status', 'EXEMPT')
+  if (activationError) throw new HttpError(500, 'Não foi possível ativar a filiação anual')
+
+  await ensureAnnualSnapshot(supabaseAdmin, pending.id)
+}
+
 const confirmAnnualMembership = async (
   supabaseAdmin: SupabaseAdmin,
   userId: string,
@@ -296,8 +338,10 @@ Deno.serve(async (req) => {
         await supabaseAdmin.from('academy_certificates').update({ status_payment: 'PAID', paid_at: now, billing_id: pixId }).eq('id', certificateId)
       } else if (dependentId) {
         await supabaseAdmin.from('dependents').update({ payment_status: 'PAID', payment_confirmed_at: now, payment_plan: finalPlan }).eq('id', dependentId)
+        await activatePendingAnnualMembership(supabaseAdmin, { profileId: null, dependentId }, now)
       } else {
         await supabaseAdmin.from('profiles').update({ payment_status: 'PAID', payment_confirmed_at: now, payment_plan: finalPlan }).eq('id', user.id)
+        await activatePendingAnnualMembership(supabaseAdmin, { profileId: user.id, dependentId: null }, now)
       }
     }
 

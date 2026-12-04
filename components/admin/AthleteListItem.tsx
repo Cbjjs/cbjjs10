@@ -1,6 +1,7 @@
 import React from 'react';
 import { Camera, Baby } from 'lucide-react';
 import { User, DocumentStatus, PaymentStatus, RegistrationStatus } from '../../types';
+import { describeAnnualSummary } from '../../utils/annualMembership';
 
 interface AthleteListItemProps {
   athlete: User;
@@ -10,9 +11,20 @@ interface AthleteListItemProps {
   showAcademyName?: boolean; // Nova prop para trocar Faixa por Academia
 }
 
-export const AthleteListItem: React.FC<AthleteListItemProps> = ({ 
+const annualToneClasses = {
+  ok: 'bg-green-100 text-green-700',
+  warn: 'bg-amber-100 text-amber-700',
+  danger: 'bg-red-100 text-red-700',
+  info: 'bg-indigo-100 text-indigo-700'
+} as const;
+
+export const AthleteListItem: React.FC<AthleteListItemProps> = ({
   athlete, onClick, getStatusLabel, getStatusColor, showAcademyName = false
 }) => {
+  const annualDescriptor = athlete.annualMembership
+    ? describeAnnualSummary(athlete.annualMembership, athlete.paymentStatus === PaymentStatus.PAID)
+    : null;
+
   return (
     <div 
       onClick={() => onClick(athlete)} 
@@ -63,10 +75,15 @@ export const AthleteListItem: React.FC<AthleteListItemProps> = ({
             </div>
           </div>
           
-          <div className="mt-1.5 flex items-center gap-2">
+          <div className="mt-1.5 flex flex-wrap items-center gap-2">
             <span className={`px-1.5 py-0.5 rounded text-[8px] font-black ${athlete.paymentStatus === PaymentStatus.PAID ? 'bg-green-100 text-green-700' : 'bg-orange-100 text-orange-700'}`}>
               PAGAMENTO: {athlete.paymentStatus === PaymentStatus.PAID ? 'OK' : 'PEND'}
             </span>
+            {annualDescriptor ? (
+              <span className={`px-1.5 py-0.5 rounded text-[8px] font-black ${annualToneClasses[annualDescriptor.tone]}`}>
+                ANUIDADE {annualDescriptor.period}: {annualDescriptor.label.toUpperCase()}
+              </span>
+            ) : null}
             {athlete.isDependent && <span className="text-[8px] font-bold text-gray-400">Resp: {athlete.parentName}</span>}
             {athlete.academy?.status === RegistrationStatus.PENDING && (
               <span className="text-[8px] font-black text-yellow-600 bg-yellow-50 px-1 rounded border border-yellow-100 uppercase">

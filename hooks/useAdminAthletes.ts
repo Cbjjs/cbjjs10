@@ -13,7 +13,7 @@ export function useAdminAthletes() {
   // Estados de Navegação e Filtro - PADRÃO AGORA É 'BY_ATHLETE'
   const [viewMode, setViewMode] = useState<'BY_ACADEMY' | 'BY_ATHLETE'>('BY_ATHLETE');
   const [selectedAcademy, setSelectedAcademy] = useState<any | null>(null);
-  const [subTab, setSubTab] = useState<'approvals' | 'all'>('approvals');
+  const [subTab, setSubTab] = useState<'approvals' | 'all' | 'renewals'>('approvals');
   const [searchTerm, setSearchTerm] = useState('');
   const [page, setPage] = useState(1);
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc'); 
@@ -69,21 +69,39 @@ export function useAdminAthletes() {
   // 2. Busca de Atletas (Nível 2 OU Visão Global BY_ATHLETE)
   const isGlobalAthleteView = viewMode === 'BY_ATHLETE';
   const shouldFetchAthletes = isGlobalAthleteView || !!selectedAcademy;
+  const isRenewalsTab = subTab === 'renewals';
 
-  const { 
-    data: athletesData, 
-    isLoading: loadingAthletes, 
-    isError, 
-    refetch: refetchAthletes, 
-    isFetching: isFetchingAthletes 
+  const {
+    data: athletesData,
+    isLoading: loadingAthletes,
+    isError,
+    refetch: refetchAthletes,
+    isFetching: isFetchingAthletes
   } = useSupabaseQuery<{data: User[], total: number}>(
     ['admin-athletes', viewMode, selectedAcademy?.id, subTab, searchTerm, page],
     async () => {
       try {
+        if (isRenewalsTab) {
+          const renewals = await athleteService.getPendingRenewals({ academyId: selectedAcademy?.id });
+          const term = searchTerm.trim().toLowerCase();
+          const filtered = term
+            ? renewals.filter(user =>
+                user.fullName.toLowerCase().includes(term) ||
+                (user.email || '').toLowerCase().includes(term))
+            : renewals;
+          return {
+            data: {
+              data: filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+              total: filtered.length
+            },
+            error: null
+          };
+        }
+
         const result = await athleteService.getAdminAthletes({
-          subTab, 
-          searchTerm, 
-          page, 
+          subTab: subTab === 'all' ? 'all' : 'approvals',
+          searchTerm,
+          page,
           pageSize: PAGE_SIZE,
           academyId: selectedAcademy?.id // Se null e BY_ATHLETE, busca todos
         });
@@ -149,6 +167,9 @@ export function useAdminAthletes() {
       await athleteService.markAsPaid(userId, isDependent);
       addToast('success', "Pagamento confirmado manualmente!");
       queryClient.invalidateQueries({ queryKey: ['admin-athletes'] });
+      queryClient.invalidateQueries({ queryKey: ['annual-membership-overview'] });
+      queryClient.invalidateQueries({ queryKey: ['annual-membership-renewal-banner'] });
+      queryClient.invalidateQueries({ queryKey: ['annual-membership-history'] });
       setViewingUser(null);
     } catch (err: any) {
       addToast('error', err.message);
@@ -229,7 +250,7 @@ export function useAdminAthletes() {
     rejectionReason,
 
     // Setters
-    setSubTab: (tab: 'approvals' | 'all') => { setSubTab(tab); setPage(1); },
+    setSubTab: (tab: 'approvals' | 'all' | 'renewals') => { setSubTab(tab); setPage(1); },
     setSearchTerm: (term: string) => { setSearchTerm(term); setPage(1); },
     setPage,
     setViewingUser,

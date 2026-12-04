@@ -146,11 +146,17 @@ export const AdminAthletes: React.FC = () => {
                               >
                                 Pendentes
                               </button>
-                              <button 
-                                onClick={() => { setSubTab('all'); setPage(1); }} 
+                              <button
+                                onClick={() => { setSubTab('all'); setPage(1); }}
                                 className={`pb-4 px-2 text-[10px] font-black uppercase tracking-widest border-b-2 transition-all ${subTab === 'all' ? 'border-cbjjs-blue text-cbjjs-blue' : 'border-transparent text-gray-400'}`}
                               >
                                 Aprovados
+                              </button>
+                              <button
+                                onClick={() => { setSubTab('renewals'); setPage(1); }}
+                                className={`pb-4 px-2 text-[10px] font-black uppercase tracking-widest border-b-2 transition-all ${subTab === 'renewals' ? 'border-cbjjs-blue text-cbjjs-blue' : 'border-transparent text-gray-400'}`}
+                              >
+                                Renovações
                               </button>
                               <button onClick={() => refetch()} className="p-2.5 text-cbjjs-blue hover:bg-gray-50 rounded-xl transition-all">
                                   <RefreshCw size={18} className={isFetching ? 'animate-spin' : ''}/>

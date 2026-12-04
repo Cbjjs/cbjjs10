@@ -147,6 +147,28 @@ export interface AnnualMembershipTransaction {
   paidAt: string | null;
 }
 
+export interface AnnualMembershipSummary {
+  membershipId: string;
+  membershipPeriod: number;
+  membershipType: AnnualMembershipType;
+  status: AnnualMembershipStatus;
+  paymentStatus: AnnualMembershipPaymentStatus;
+  validFrom: string | null;
+  validUntil: string | null;
+  daysUntilExpiration: number | null;
+  isExempt: boolean;
+  isActivePaid: boolean;
+  isExpired: boolean;
+  isExpiringSoon: boolean;
+  needsPayment: boolean;
+  shouldOfferPayment: boolean;
+}
+
+export interface NavigationIntent {
+  action: 'renew-membership';
+  dependentId?: string;
+}
+
 export interface UserDocument {
   url?: string;
   status: DocumentStatus;
@@ -206,6 +228,7 @@ export interface Dependent {
     profile?: UserDocument;
   };
   created_at?: string;
+  annualMembership?: AnnualMembershipSummary | null;
 }
 
 export interface User {
@@ -273,6 +296,7 @@ export interface User {
   }[];
 
   pendingRequests?: ProfileChangeRequest[];
+  annualMembership?: AnnualMembershipSummary | null;
 }
 
 export interface Event {

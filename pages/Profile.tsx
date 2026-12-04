@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { User, DocumentStatus, PaymentStatus, RegistrationStatus } from '../types';
+import { NavigationIntent, User, DocumentStatus, PaymentStatus, RegistrationStatus } from '../types';
 import { supabase } from '../lib/supabase';
+import { useAnnualMembershipOverview } from '../hooks/useAnnualMembershipOverview';
+import { describeAnnualSummary } from '../utils/annualMembership';
 import { Save, Pencil, Smartphone, Printer, MessageCircle, AlertTriangle, ArrowRight } from 'lucide-react';
 import { useToast } from '../context/ToastContext';
 import { PaymentModal } from '../components/PaymentModal';
@@ -17,9 +19,15 @@ import { PersonalInfoSection } from '../components/profile/PersonalInfoSection';
 import { AcademySection } from '../components/profile/AcademySection';
 import { ChangeAcademyModal } from '../components/profile/ChangeAcademyModal';
 
-export const Profile: React.FC = () => {
+interface ProfileProps {
+  navigationIntent?: NavigationIntent | null;
+  onIntentConsumed?: () => void;
+}
+
+export const Profile: React.FC<ProfileProps> = ({ navigationIntent, onIntentConsumed }) => {
   const { user, updateUser, refreshProfile } = useAuth();
   const { addToast } = useToast();
+  const annualMembership = useAnnualMembershipOverview();
   
   const [isEditing, setIsEditing] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -77,6 +85,14 @@ export const Profile: React.FC = () => {
         window.history.replaceState({}, document.title, window.location.pathname);
     }
   }, [user]);
+
+  // Aviso de renovação (banner) abre a cobrança da anuidade diretamente nesta tela
+  useEffect(() => {
+    if (!navigationIntent || navigationIntent.action !== 'renew-membership') return;
+    setIsRenewal(true);
+    setIsInviteModalOpen(true);
+    onIntentConsumed?.();
+  }, [navigationIntent, onIntentConsumed]);
 
   if (!user) return null;
 
@@ -275,10 +291,12 @@ export const Profile: React.FC = () => {
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
         <div className="space-y-6">
-            <FederationStatusSection 
-              user={user} 
-              isFederationApproved={isFederationApproved} 
-              onPayClick={() => setIsInviteModalOpen(true)}
+            <FederationStatusSection
+              user={user}
+              isFederationApproved={isFederationApproved}
+              annualMembership={annualMembership}
+              annualStatus={describeAnnualSummary(annualMembership, user.paymentStatus === PaymentStatus.PAID)}
+              onPayClick={() => { setIsRenewal(Boolean(annualMembership)); setIsInviteModalOpen(true); }}
               onCheckPayment={handleManualPaymentCheck}
               isCheckingPayment={isCheckingPayment}
             />

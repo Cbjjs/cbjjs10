@@ -19,7 +19,7 @@ import { AdminResend } from './pages/AdminResend';
 import { AdminTeam } from './pages/AdminTeam';
 import { AdminMembershipBenefits } from './pages/AdminMembershipBenefits';
 import { CustomLoader } from './components/CustomLoader';
-import { Role } from './types';
+import { NavigationIntent, Role } from './types';
 import { WifiOff } from 'lucide-react';
 
 const AppContent: React.FC = () => {
@@ -28,11 +28,16 @@ const AppContent: React.FC = () => {
   const [currentPage, setCurrentPage] = useState<string>(() => {
     return localStorage.getItem('cbjjs_current_page') || 'dashboard';
   });
-  
-  const handleNavigate = (page: string) => {
+
+  const [navigationIntent, setNavigationIntent] = useState<NavigationIntent | null>(null);
+
+  const handleNavigate = (page: string, intent?: NavigationIntent) => {
     setCurrentPage(page);
     localStorage.setItem('cbjjs_current_page', page);
+    setNavigationIntent(intent ?? null);
   };
+
+  const clearNavigationIntent = () => setNavigationIntent(null);
 
 
   useEffect(() => {
@@ -77,10 +82,12 @@ const AppContent: React.FC = () => {
   const renderPage = () => {
     switch (currentPage) {
       case 'dashboard': return <Dashboard />;
-      case 'profile': return (user && !user.isBoardingComplete) ? <Onboarding /> : <Profile />;
+      case 'profile': return (user && !user.isBoardingComplete)
+        ? <Onboarding />
+        : <Profile navigationIntent={navigationIntent} onIntentConsumed={clearNavigationIntent} />;
       case 'my-id-card': return <MyIDCard onNavigate={handleNavigate} />;
       case 'academy-register': return <AcademyRegister />;
-      case 'my-dependents': return <MyDependents />;
+      case 'my-dependents': return <MyDependents navigationIntent={navigationIntent} onIntentConsumed={clearNavigationIntent} />;
       case 'students': return <MyStudents />;
       case 'admin-team': return user?.role === Role.ADMIN ? <AdminTeam /> : <Dashboard />;
       case 'admin-event-access': return (user?.role === Role.ADMIN || user?.role === Role.GESTOR) ? <AdminEventAccess /> : <Dashboard />;

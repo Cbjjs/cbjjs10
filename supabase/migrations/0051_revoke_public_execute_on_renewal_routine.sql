@@ -1,0 +1,1 @@
+REVOKE ALL ON FUNCTION public.ensure_annual_renewals(integer) FROM PUBLIC

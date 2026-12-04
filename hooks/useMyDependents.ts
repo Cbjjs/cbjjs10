@@ -6,6 +6,7 @@ import { useSupabaseQuery } from './useSupabaseQuery';
 import { supabase } from '../lib/supabase';
 import { useToast } from '../context/ToastContext';
 import { createSignedStorageUrl } from '../utils/storage';
+import { ANNUAL_MEMBERSHIP_SELECT, groupMembershipsByOwner, mapAnnualMembership, resolveOwnerState } from '../utils/annualMembership';
 
 export function useMyDependents() {
     const { user } = useAuth();
@@ -55,6 +56,18 @@ export function useMyDependents() {
                 academyOwnerNames = new Map((directoryData || []).map((academy: any) => [academy.id, academy.owner_name]));
             }
             
+            const childIds = (data || []).map((d: any) => d.id);
+            let membershipsByOwner = new Map<string, ReturnType<typeof mapAnnualMembership>[]>();
+            if (childIds.length > 0) {
+                const { data: membershipRows, error: membershipError } = await supabase
+                    .from('annual_memberships')
+                    .select(ANNUAL_MEMBERSHIP_SELECT)
+                    .in('dependent_id', childIds)
+                    .abortSignal(signal!);
+                if (membershipError) return { data: null, error: membershipError };
+                membershipsByOwner = groupMembershipsByOwner((membershipRows || []).map(mapAnnualMembership));
+            }
+
             const mapped = await Promise.all((data || []).map(async (d: any) => ({
                 ...d,
                 fullName: d.full_name,
@@ -63,6 +76,7 @@ export function useMyDependents() {
                 profileImageUrl: await createSignedStorageUrl(d.profile_image_url, 'avatars'),
                 academyStatus: d.academy_status,
                 paymentStatus: d.payment_status,
+                annualMembership: resolveOwnerState(membershipsByOwner.get(`dependent:${d.id}`) || []).summary,
                 belt: d.belt as Belt,
                 academyName: d.academies?.name,
                 academyOwnerName: academyOwnerNames.get(d.academy_id) || undefined,

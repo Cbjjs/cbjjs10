@@ -1,6 +1,37 @@
 import { supabase } from '../lib/supabase';
-import { User, Role, DocumentStatus, PaymentStatus, RegistrationStatus, Belt } from '../types';
-import { createSignedStorageUrl } from '../utils/storage';
+import { AnnualMembershipSummary, User, Role, DocumentStatus, PaymentStatus, RegistrationStatus, Belt } from '../types';
+import { createSignedStorageUrl, getStoragePath } from '../utils/storage';
+import {
+  ANNUAL_MEMBERSHIP_SELECT,
+  groupMembershipsByOwner,
+  mapAnnualMembership,
+  resolveOwnerState
+} from '../utils/annualMembership';
+
+const ownerSummaryKey = (id: string, isDependent: boolean) => isDependent ? `dependent:${id}` : `profile:${id}`;
+
+const collectAnnualSummaries = (rows: any[]): Map<string, AnnualMembershipSummary> => {
+  const summaries = new Map<string, AnnualMembershipSummary>();
+  groupMembershipsByOwner((rows || []).map(mapAnnualMembership)).forEach((memberships, key) => {
+    const summary = resolveOwnerState(memberships).summary;
+    if (summary) summaries.set(key, summary);
+  });
+  return summaries;
+};
+
+const signAvatars = async (rows: Array<{ id: string; profile_image_url?: string | null }>) => {
+  const urls = new Map<string, string | undefined>();
+  const entries = rows
+    .map(row => ({ id: row.id, path: getStoragePath(row.profile_image_url, 'avatars') }))
+    .filter((entry): entry is { id: string; path: string } => Boolean(entry.path));
+  if (entries.length === 0) return urls;
+
+  const { data, error } = await supabase.storage.from('avatars').createSignedUrls(entries.map(entry => entry.path), 300);
+  if (error || !data) return urls;
+  const urlByPath = new Map(data.map(item => [item.path, item.signedUrl]));
+  entries.forEach(entry => urls.set(entry.id, urlByPath.get(entry.path) || undefined));
+  return urls;
+};
 
 /**
  * REGRA DE NEGÓCIO OFICIAL CBJJS - CENTRALIZADA
@@ -89,8 +120,15 @@ export const athleteService = {
     });
 
     const pageCandidates = sorted.slice((page - 1) * pageSize, page * pageSize);
-    const data = await Promise.all(pageCandidates.map(async ({ raw, user }) => {
-      user.profileImage = await createSignedStorageUrl(raw.profile_image_url, 'avatars');
+
+    const annualRows = await this.fetchAnnualRows(
+      pageCandidates.map(({ user }) => ({ id: user.id, isDependent: !!user.isDependent }))
+    );
+    const annualSummaries = collectAnnualSummaries(annualRows);
+    const avatarUrls = await signAvatars(pageCandidates.map(({ raw }) => ({ id: raw.id, profile_image_url: raw.profile_image_url })));
+
+    const data = pageCandidates.map(({ raw, user }) => {
+      user.profileImage = avatarUrls.get(raw.id);
       user.documents.profile.url = user.profileImage;
       user.documents.identity.url = undefined;
       user.documents.medical.url = undefined;
@@ -101,14 +139,118 @@ export const athleteService = {
           status: RegistrationStatus.APPROVED,
           name: academyMap[raw.academy_id]?.name || 'Não informada',
           federationId: academyMap[raw.academy_id]?.federationId
-        }
+        },
+        annualMembership: annualSummaries.get(ownerSummaryKey(user.id, !!user.isDependent)) || null
       };
-    }));
+    });
 
     return {
       data,
       total: (resProfiles.count || 0) + (resDependents.count || 0)
     };
+  },
+
+  async fetchAnnualRows(owners: Array<{ id: string; isDependent: boolean }>): Promise<any[]> {
+    const profileIds = Array.from(new Set(owners.filter(owner => !owner.isDependent).map(owner => owner.id)));
+    const dependentIds = Array.from(new Set(owners.filter(owner => owner.isDependent).map(owner => owner.id)));
+    const rows: any[] = [];
+
+    if (profileIds.length > 0) {
+      const { data, error } = await supabase
+        .from('annual_memberships')
+        .select(ANNUAL_MEMBERSHIP_SELECT)
+        .in('profile_id', profileIds);
+      if (error) throw error;
+      rows.push(...(data || []));
+    }
+
+    if (dependentIds.length > 0) {
+      const { data, error } = await supabase
+        .from('annual_memberships')
+        .select(ANNUAL_MEMBERSHIP_SELECT)
+        .in('dependent_id', dependentIds);
+      if (error) throw error;
+      rows.push(...(data || []));
+    }
+
+    return rows;
+  },
+
+  /** Titulares com renovação anual aguardando pagamento (para o painel administrativo). */
+  async getPendingRenewals(params: { academyId?: string; limit?: number } = {}): Promise<User[]> {
+    const limit = params.limit ?? 200;
+
+    const { data: rows, error } = await supabase
+      .from('annual_memberships')
+      .select(ANNUAL_MEMBERSHIP_SELECT)
+      .eq('status', 'PENDING')
+      .eq('payment_status', 'PENDING')
+      .eq('membership_type', 'RENEWAL')
+      .order('membership_period', { ascending: true })
+      .limit(limit);
+    if (error) throw error;
+
+    const memberships = (rows || []).map(mapAnnualMembership);
+    const profileIds = Array.from(new Set(memberships.map(membership => membership.profileId).filter(Boolean))) as string[];
+    const dependentIds = Array.from(new Set(memberships.map(membership => membership.dependentId).filter(Boolean))) as string[];
+    if (profileIds.length === 0 && dependentIds.length === 0) return [];
+
+    let profileRows: any[] = [];
+    let dependentRows: any[] = [];
+
+    if (profileIds.length > 0) {
+      const { data, error: profilesError } = await supabase.from('profiles').select('*').in('id', profileIds);
+      if (profilesError) throw profilesError;
+      profileRows = data || [];
+    }
+
+    if (dependentIds.length > 0) {
+      const { data, error: dependentsError } = await supabase.from('dependents').select('*').in('id', dependentIds);
+      if (dependentsError) throw dependentsError;
+      dependentRows = data || [];
+    }
+
+    const academyIds = Array.from(new Set([
+      ...profileRows.map(row => row.academy_id),
+      ...dependentRows.map(row => row.academy_id)
+    ].filter(Boolean)));
+    const { data: academies, error: academiesError } = academyIds.length > 0
+      ? await supabase.from('academies').select('id, name, federation_id').in('id', academyIds)
+      : { data: [], error: null };
+    if (academiesError) throw academiesError;
+    const academyMap = (academies || []).reduce((acc: Record<string, { name: string; federationId?: string }>, curr) => {
+      acc[curr.id] = { name: curr.name, federationId: curr.federation_id ? String(curr.federation_id) : undefined };
+      return acc;
+    }, {});
+
+    const parentIds = Array.from(new Set(dependentRows.map(row => row.parent_id).filter(Boolean)));
+    let parentNames = new Map<string, string>();
+    if (parentIds.length > 0) {
+      const { data: parents, error: parentsError } = await supabase.from('profiles').select('id, full_name').in('id', parentIds);
+      if (parentsError) throw parentsError;
+      parentNames = new Map((parents || []).map(parent => [parent.id, parent.full_name]));
+    }
+
+    const annualSummaries = collectAnnualSummaries(rows || []);
+    const avatarUrls = await signAvatars([...profileRows, ...dependentRows]);
+
+    const users = [
+      ...profileRows.map(raw => ({ raw, user: this.mapRawToUser(raw, false) })),
+      ...dependentRows.map(raw => ({ raw, user: { ...this.mapRawToUser(raw, true), parentName: parentNames.get(raw.parent_id) } }))
+    ]
+      .filter(({ raw }) => !params.academyId || raw.academy_id === params.academyId)
+      .map(({ raw, user }) => ({
+        ...user,
+        profileImage: avatarUrls.get(raw.id),
+        academy: {
+          status: RegistrationStatus.APPROVED,
+          name: academyMap[raw.academy_id]?.name || 'Não informada',
+          federationId: academyMap[raw.academy_id]?.federationId
+        },
+        annualMembership: annualSummaries.get(ownerSummaryKey(user.id, !!user.isDependent)) || null
+      }));
+
+    return users.sort((a, b) => a.fullName.localeCompare(b.fullName));
   },
 
   async getAdminAthleteDetails(userId: string, isDependent: boolean): Promise<User> {
@@ -121,8 +263,12 @@ export const athleteService = {
       ? await supabase.from('academies').select('id, name, federation_id').eq('id', data.academy_id).maybeSingle()
       : { data: null };
 
+    const annualRows = await this.fetchAnnualRows([{ id: userId, isDependent }]);
+    const annualSummaries = collectAnnualSummaries(annualRows);
+
     return {
       ...user,
+      annualMembership: annualSummaries.get(ownerSummaryKey(userId, isDependent)) || null,
       academy: {
         status: RegistrationStatus.APPROVED,
         name: academy?.name || 'Não informada',
@@ -252,11 +398,19 @@ export const athleteService = {
     }
   },
 
-  async markAsPaid(userId: string, isDependent: boolean) {
-    const table = isDependent ? 'dependents' : 'profiles';
-    const { error } = await supabase.from(table).update({ payment_status: 'PAID', payment_confirmed_at: new Date().toISOString() }).eq('id', userId);
+  /**
+   * Confirma o pagamento (inicial ou renovação) do titular e ativa a filiação anual
+   * correspondente, mantendo atleta e administração com a mesma informação.
+   */
+  async markAsPaid(userId: string, isDependent: boolean, plan?: 'DIGITAL' | 'PRINTED') {
+    const { error } = await supabase.rpc('admin_confirm_annual_payment', {
+      p_profile_id: isDependent ? null : userId,
+      p_dependent_id: isDependent ? userId : null,
+      p_plan: plan ?? null
+    });
     if (error) throw error;
 
+    const table = isDependent ? 'dependents' : 'profiles';
     const { data: current } = await supabase.from(table).select('*').eq('id', userId).single();
     if (current) {
         const userObj = this.mapRawToUser(current, isDependent);

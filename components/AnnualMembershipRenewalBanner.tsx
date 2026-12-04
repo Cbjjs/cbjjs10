@@ -3,151 +3,37 @@ import { AlertTriangle, ArrowRight, Clock, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useSupabaseQuery } from '../hooks/useSupabaseQuery';
 import { supabase } from '../lib/supabase';
+import { AnnualMembership, AnnualMembershipPaymentStatus, NavigationIntent } from '../types';
 import {
-  AnnualMembership,
-  AnnualMembershipPaymentStatus,
-  AnnualMembershipStatus,
-  AnnualMembershipType
-} from '../types';
+  ANNUAL_MEMBERSHIP_SELECT,
+  getTodayUtc,
+  groupMembershipsByOwner,
+  mapAnnualMembership,
+  OwnerRenewalNotice,
+  parseDateOnly,
+  resolveOwnerState
+} from '../utils/annualMembership';
 
 interface AnnualMembershipRenewalBannerProps {
-  onNavigate?: (page: string) => void;
+  onNavigate?: (page: string, intent?: NavigationIntent) => void;
 }
 
-type MembershipRow = AnnualMembership & {
-  ownerName: string;
-};
-
-type RenewalNotice = {
-  kind: 'EXPIRING' | 'EXPIRED' | 'PENDING_PAYMENT';
-  membership: MembershipRow;
+type BannerNotice = OwnerRenewalNotice & {
+  membership: AnnualMembership;
   personName: string;
   navigateTo: string;
 };
 
-type DateOnly = {
-  timestamp: number;
-  label: string;
-};
-
-const DAY_IN_MILLISECONDS = 24 * 60 * 60 * 1000;
-
-const parseDateOnly = (value: string | null): DateOnly | null => {
-  if (!value) return null;
-  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
-  if (!match) return null;
-
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const timestamp = Date.UTC(year, month - 1, day);
-  const parsed = new Date(timestamp);
-
-  if (
-    parsed.getUTCFullYear() !== year ||
-    parsed.getUTCMonth() !== month - 1 ||
-    parsed.getUTCDate() !== day
-  ) {
-    return null;
-  }
-
-  return {
-    timestamp,
-    label: new Intl.DateTimeFormat('pt-BR', {
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-      timeZone: 'UTC'
-    }).format(parsed)
-  };
-};
-
-const getTodayUtc = (): number => {
-  const now = new Date();
-  return Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-};
-
-const mapMembership = (row: any, ownerName: string): MembershipRow => ({
-  id: row.id,
-  membershipPeriod: row.membership_period,
-  profileId: row.profile_id,
-  dependentId: row.dependent_id,
-  membershipType: row.membership_type as AnnualMembershipType,
-  status: row.status as AnnualMembershipStatus,
-  paymentStatus: row.payment_status as AnnualMembershipPaymentStatus,
-  validFrom: row.valid_from,
-  validUntil: row.valid_until,
-  activatedAt: row.activated_at,
-  exemptionReason: row.exemption_reason,
-  exemptionGrantedBy: row.exemption_granted_by,
-  exemptionGrantedAt: row.exemption_granted_at,
-  createdAt: row.created_at,
-  updatedAt: row.updated_at,
-  ownerName
-});
-
-const ownerKey = (membership: AnnualMembership): string =>
-  membership.profileId ? `profile:${membership.profileId}` : `dependent:${membership.dependentId}`;
-
-const hasPaidOrExemptHistory = (memberships: MembershipRow[]): boolean =>
-  memberships.some(membership =>
-    (membership.status === AnnualMembershipStatus.ACTIVE || membership.status === AnnualMembershipStatus.EXPIRED) &&
-    (membership.paymentStatus === AnnualMembershipPaymentStatus.PAID ||
-      membership.paymentStatus === AnnualMembershipPaymentStatus.EXEMPT)
-  );
-
-const getNoticeForOwner = (memberships: MembershipRow[], todayUtc: number): RenewalNotice | null => {
-  if (!hasPaidOrExemptHistory(memberships)) return null;
-
-  const ordered = [...memberships].sort((a, b) => {
-    if (b.membershipPeriod !== a.membershipPeriod) return b.membershipPeriod - a.membershipPeriod;
-    return b.createdAt.localeCompare(a.createdAt);
-  });
-  const pendingRenewal = ordered.find(membership =>
-    membership.membershipType === AnnualMembershipType.RENEWAL &&
-    membership.status === AnnualMembershipStatus.PENDING &&
-    (membership.paymentStatus === AnnualMembershipPaymentStatus.PENDING ||
-      membership.paymentStatus === AnnualMembershipPaymentStatus.OVERDUE ||
-      membership.paymentStatus === AnnualMembershipPaymentStatus.EXEMPT)
-  );
-  const currentMembership = ordered.find(membership =>
-    membership.status === AnnualMembershipStatus.ACTIVE ||
-    membership.status === AnnualMembershipStatus.EXPIRED
-  );
-  const membership = pendingRenewal || currentMembership;
-
-  if (!membership) return null;
-
-  const dateOnly = parseDateOnly(membership.validUntil);
-  const isExempt = membership.paymentStatus === AnnualMembershipPaymentStatus.EXEMPT;
-  const personName = membership.ownerName;
-  const navigateTo = membership.dependentId ? 'my-dependents' : 'profile';
-
-  if (pendingRenewal) {
-    return { kind: isExempt ? 'EXPIRED' : 'PENDING_PAYMENT', membership, personName, navigateTo };
-  }
-
-  if (membership.status === AnnualMembershipStatus.EXPIRED || (dateOnly && dateOnly.timestamp < todayUtc)) {
-    return { kind: 'EXPIRED', membership, personName, navigateTo };
-  }
-
-  if (
-    membership.status === AnnualMembershipStatus.ACTIVE &&
-    dateOnly &&
-    dateOnly.timestamp >= todayUtc &&
-    dateOnly.timestamp - todayUtc <= 30 * DAY_IN_MILLISECONDS
-  ) {
-    return { kind: 'EXPIRING', membership, personName, navigateTo };
-  }
-
-  return null;
+type BannerData = {
+  memberships: AnnualMembership[];
+  nameByOwner: Map<string, string>;
 };
 
 export const AnnualMembershipRenewalBanner: React.FC<AnnualMembershipRenewalBannerProps> = ({ onNavigate }) => {
   const { user } = useAuth();
   const [isDismissed, setIsDismissed] = useState(false);
 
-  const { data: queryData } = useSupabaseQuery<MembershipRow[]>(
+  const { data: queryData } = useSupabaseQuery<BannerData>(
     ['annual-membership-renewal-banner', user?.id],
     async signal => {
       const { data: dependentData, error: dependentError } = await supabase
@@ -160,7 +46,7 @@ export const AnnualMembershipRenewalBanner: React.FC<AnnualMembershipRenewalBann
 
       const profileResult = await supabase
         .from('annual_memberships')
-        .select('id, membership_period, profile_id, dependent_id, membership_type, status, payment_status, valid_from, valid_until, activated_at, created_at, updated_at, exemption_reason, exemption_granted_by, exemption_granted_at')
+        .select(ANNUAL_MEMBERSHIP_SELECT)
         .eq('profile_id', user!.id)
         .abortSignal(signal);
 
@@ -172,7 +58,7 @@ export const AnnualMembershipRenewalBanner: React.FC<AnnualMembershipRenewalBann
       if (dependents.length > 0) {
         const dependentResult = await supabase
           .from('annual_memberships')
-          .select('id, membership_period, profile_id, dependent_id, membership_type, status, payment_status, valid_from, valid_until, activated_at, created_at, updated_at, exemption_reason, exemption_granted_by, exemption_granted_at')
+          .select(ANNUAL_MEMBERSHIP_SELECT)
           .in('dependent_id', dependents.map(dependent => dependent.id))
           .abortSignal(signal);
 
@@ -180,38 +66,44 @@ export const AnnualMembershipRenewalBanner: React.FC<AnnualMembershipRenewalBann
         dependentMemberships = dependentResult.data || [];
       }
 
-      const profileMemberships = (profileResult.data || []).map(row => mapMembership(row, 'Sua filiação anual'));
-      const dependentNameById = new Map(dependents.map(dependent => [dependent.id, dependent.full_name]));
-      const mappedDependentMemberships = dependentMemberships.map(row =>
-        mapMembership(row, dependentNameById.get(row.dependent_id) || 'Filiação do dependente')
-      );
+      const nameByOwner = new Map<string, string>();
+      nameByOwner.set(`profile:${user!.id}`, 'Sua filiação anual');
+      dependents.forEach(dependent => nameByOwner.set(`dependent:${dependent.id}`, dependent.full_name));
 
-      return {
-        data: [...profileMemberships, ...mappedDependentMemberships],
-        error: null
-      };
+      const memberships = [...(profileResult.data || []), ...dependentMemberships].map(mapAnnualMembership);
+
+      return { data: { memberships, nameByOwner }, error: null };
     },
     { enabled: Boolean(user?.id && user.isBoardingComplete) }
   );
 
-  const notices = useMemo(() => {
+  const notices = useMemo<BannerNotice[]>(() => {
     if (!queryData?.data) return [];
 
-    const membershipsByOwner = new Map<string, MembershipRow[]>();
-    queryData.data.forEach(membership => {
-      const key = ownerKey(membership);
-      const ownerMemberships = membershipsByOwner.get(key) || [];
-      ownerMemberships.push(membership);
-      membershipsByOwner.set(key, ownerMemberships);
-    });
-
+    const { memberships, nameByOwner } = queryData.data;
     const todayUtc = getTodayUtc();
-    return Array.from(membershipsByOwner.values())
-      .map(memberships => getNoticeForOwner(memberships, todayUtc))
-      .filter((notice): notice is RenewalNotice => notice !== null);
+
+    return Array.from(groupMembershipsByOwner(memberships).entries())
+      .map(([ownerKey, ownerMemberships]) => {
+        const state = resolveOwnerState(ownerMemberships, todayUtc);
+        if (!state.notice) return null;
+        return {
+          ...state.notice,
+          personName: nameByOwner.get(ownerKey) || 'Filiação anual',
+          navigateTo: ownerMemberships[0].dependentId ? 'my-dependents' : 'profile'
+        } as BannerNotice;
+      })
+      .filter((notice): notice is BannerNotice => notice !== null);
   }, [queryData]);
 
   if (!user || !user.isBoardingComplete || isDismissed || notices.length === 0) return null;
+
+  const handleRenew = (notice: BannerNotice) => {
+    onNavigate?.(notice.navigateTo, {
+      action: 'renew-membership',
+      dependentId: notice.membership.dependentId || undefined
+    });
+  };
 
   return (
     <section
@@ -237,9 +129,7 @@ export const AnnualMembershipRenewalBanner: React.FC<AnnualMembershipRenewalBann
             {notices.map((notice, index) => {
               const dateOnly = parseDateOnly(notice.membership.validUntil);
               const isExempt = notice.membership.paymentStatus === AnnualMembershipPaymentStatus.EXEMPT;
-              const daysUntilExpiration = dateOnly
-                ? Math.round((dateOnly.timestamp - getTodayUtc()) / DAY_IN_MILLISECONDS)
-                : null;
+              const daysUntilExpiration = notice.daysUntilExpiration;
 
               return (
                 <div key={notice.membership.id} className={index > 0 ? 'border-t border-amber-200 pt-3 dark:border-amber-900/70' : ''}>
@@ -256,17 +146,17 @@ export const AnnualMembershipRenewalBanner: React.FC<AnnualMembershipRenewalBann
                         </p>
                       ) : notice.kind === 'PENDING_PAYMENT' ? (
                         <p>
-                          A renovação anual de <strong>{notice.personName}</strong> está aguardando pagamento. Acesse a área de filiação para acompanhar o processo; não é necessário iniciar outra cobrança.
+                          A renovação anual de <strong>{notice.personName}</strong> está aguardando pagamento. Toque em <strong>pagar renovação</strong> para gerar a cobrança do novo período.
                         </p>
                       ) : notice.kind === 'EXPIRING' ? (
                         <p>
                           A filiação anual de <strong>{notice.personName}</strong> vence em{' '}
                           <strong>{daysUntilExpiration === 0 ? 'hoje' : `${daysUntilExpiration} dias`}</strong>{' '}
-                          ({dateOnly?.label}). Consulte a área de filiação para se preparar para a renovação.
+                          ({dateOnly?.label}). Toque em <strong>renovar agora</strong> para adiantar a renovação.
                         </p>
                       ) : (
                         <p>
-                          A filiação anual de <strong>{notice.personName}</strong> está vencida{dateOnly ? ` desde ${dateOnly.label}` : ''} e a renovação está pendente. Consulte a área de filiação para iniciar o processo.
+                          A filiação anual de <strong>{notice.personName}</strong> está vencida{dateOnly ? ` desde ${dateOnly.label}` : ''} e a renovação está pendente. Toque em <strong>renovar filiação</strong> para regularizar.
                         </p>
                       )}
                     </div>
@@ -275,10 +165,10 @@ export const AnnualMembershipRenewalBanner: React.FC<AnnualMembershipRenewalBann
                   {!isExempt && onNavigate ? (
                     <button
                       type="button"
-                      onClick={() => onNavigate(notice.navigateTo)}
+                      onClick={() => handleRenew(notice)}
                       className="mt-3 inline-flex items-center gap-2 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-bold text-white transition-colors hover:bg-amber-700 focus:outline-none focus:ring-2 focus:ring-amber-600 focus:ring-offset-2 dark:focus:ring-offset-amber-950"
                     >
-                      {notice.kind === 'PENDING_PAYMENT' ? 'Acompanhar filiação' : 'Ver filiação'}
+                      {notice.kind === 'PENDING_PAYMENT' ? 'Pagar renovação' : notice.kind === 'EXPIRING' ? 'Renovar agora' : 'Renovar filiação'}
                       <ArrowRight size={15} aria-hidden="true" />
                     </button>
                   ) : null}
