@@ -13,6 +13,8 @@ interface ExtendedEvent extends Event {
 const EVENT_CATEGORIES = ['Gi', 'NoGi', 'MMA'] as const;
 type EventCategory = typeof EVENT_CATEGORIES[number];
 
+const EVENT_MONTHS = ['JANEIRO', 'FEVEREIRO', 'MARÇO', 'ABRIL', 'MAIO', 'JUNHO', 'JULHO', 'AGOSTO', 'SETEMBRO', 'OUTUBRO', 'NOVEMBRO', 'DEZEMBRO'];
+
 const getSelectedCategories = (category?: string): EventCategory[] => {
     if (!category) return [];
 
@@ -93,6 +95,21 @@ export const AdminEvents: React.FC = () => {
       } finally {
           setIsUploading(false);
       }
+  };
+
+  // Alterar a data do evento já preenche o dia e o mês exibidos no card do atleta.
+  // Os campos continuam editáveis para eventos com mais de um dia (ex: "24 e 25").
+  const handleStartDateChange = (value: string) => {
+      const [, month, day] = value.split('-');
+      setEditingEvent(prev => {
+          if (!prev) return prev;
+          return {
+              ...prev,
+              startDate: value,
+              date: day || prev.date,
+              month: month ? EVENT_MONTHS[Number(month) - 1] : prev.month
+          };
+      });
   };
 
   const handleSaveEvent = async () => {
@@ -189,8 +206,8 @@ export const AdminEvents: React.FC = () => {
                                 </div>
                             </div>
                             <div className="flex gap-2">
-                                <button onClick={() => setEditingEvent(ev)} className="p-2.5 bg-gray-50 dark:bg-slate-700 text-gray-600 dark:text-gray-400 rounded-xl hover:bg-blue-100 hover:text-cbjjs-blue transition-all"><Edit size={18}/></button>
-                                <button onClick={() => handleDeleteEvent(ev.id)} className="p-2.5 bg-gray-50 dark:bg-slate-700 text-red-400 rounded-xl hover:bg-red-50 transition-all"><Trash2 size={18}/></button>
+                                <button onClick={() => setEditingEvent(ev)} aria-label={`Editar ${ev.name}`} className="p-2.5 bg-gray-50 dark:bg-slate-700 text-gray-600 dark:text-gray-400 rounded-xl hover:bg-blue-100 hover:text-cbjjs-blue transition-all"><Edit size={18}/></button>
+                                <button onClick={() => handleDeleteEvent(ev.id)} aria-label={`Excluir ${ev.name}`} className="p-2.5 bg-gray-50 dark:bg-slate-700 text-red-400 rounded-xl hover:bg-red-50 transition-all"><Trash2 size={18}/></button>
                             </div>
                         </div>
                       ))
@@ -249,38 +266,44 @@ export const AdminEvents: React.FC = () => {
                               </div>
                           </div>
                           
+                          <div>
+                              <label className={modalLabelClass}>Data do Evento *</label>
+                              <input
+                                type="date"
+                                data-testid="event-date-input"
+                                className={modalInputClass}
+                                value={editingEvent.startDate || ''}
+                                onChange={e => handleStartDateChange(e.target.value)}
+                              />
+                              <p className="text-[11px] text-gray-400 mt-1.5 font-medium">
+                                  Define o dia e o mês exibidos no card e se o evento está em cartaz: datas a partir de hoje aparecem como disponíveis para os atletas; datas anteriores vão para "Eventos passados".
+                              </p>
+                          </div>
+
                           <div className="grid grid-cols-2 gap-4">
                               <div>
-                                  <label className={modalLabelClass}>Dia de Exibição (Ex: 24 e 25)</label>
-                                  <input 
-                                    className={modalInputClass} 
-                                    value={editingEvent.date || ''} 
+                                  <label className={modalLabelClass}>Dia(s) no card</label>
+                                  <input
+                                    className={modalInputClass}
+                                    data-testid="event-day-input"
+                                    value={editingEvent.date || ''}
                                     onChange={e => setEditingEvent({...editingEvent, date: e.target.value})}
                                     placeholder="Dia(s)"
                                   />
                               </div>
                               <div>
-                                  <label className={modalLabelClass}>Mês de Exibição</label>
-                                  <select 
-                                    className={modalInputClass} 
-                                    value={editingEvent.month || 'JANEIRO'} 
+                                  <label className={modalLabelClass}>Mês no card</label>
+                                  <select
+                                    className={modalInputClass}
+                                    data-testid="event-month-select"
+                                    value={editingEvent.month || 'JANEIRO'}
                                     onChange={e => setEditingEvent({...editingEvent, month: e.target.value})}
                                   >
-                                      {['JANEIRO', 'FEVEREIRO', 'MARÇO', 'ABRIL', 'MAIO', 'JUNHO', 'JULHO', 'AGOSTO', 'SETEMBRO', 'OUTUBRO', 'NOVEMBRO', 'DEZEMBRO'].map(m => (
+                                      {EVENT_MONTHS.map(m => (
                                           <option key={m} value={m}>{m}</option>
                                       ))}
                                   </select>
                               </div>
-                          </div>
-
-                          <div>
-                              <label className={modalLabelClass}>Data para Ordenação (Primeiro dia do evento) *</label>
-                              <input 
-                                type="date"
-                                className={modalInputClass} 
-                                value={editingEvent.startDate || ''} 
-                                onChange={e => setEditingEvent({...editingEvent, startDate: e.target.value})}
-                              />
                           </div>
 
                           <div>

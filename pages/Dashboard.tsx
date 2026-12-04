@@ -82,6 +82,24 @@ export const Dashboard: React.FC = () => {
     return evDate < today;
   });
 
+  // A temporada exibida é o ano dos eventos em cartaz (nunca um ano fixo):
+  // primeiro o ano do próximo evento; sem eventos futuros, o do mais recente.
+  const yearOfEvent = (value?: string): number | null => {
+    const match = /^(\d{4})/.exec(value || '');
+    return match ? Number(match[1]) : null;
+  };
+
+  const seasonYears = (list: Event[]) =>
+    list.map((ev: Event) => yearOfEvent(ev.startDate)).filter((year): year is number => year !== null);
+
+  const upcomingYears = seasonYears(upcomingEvents);
+  const allYears = seasonYears(allEvents);
+  const seasonYear = upcomingYears.length > 0
+    ? Math.min(...upcomingYears)
+    : allYears.length > 0
+      ? Math.max(...allYears)
+      : new Date().getFullYear();
+
   const handleRegistration = (link?: string) => {
       if (link && link.trim() !== '') {
           window.open(link, '_blank');
@@ -162,7 +180,7 @@ export const Dashboard: React.FC = () => {
              <button onClick={() => refetch()} className="p-2 text-cbjjs-blue hover:bg-white dark:hover:bg-slate-800 rounded-lg transition-all">
                 <RefreshCw size={18} className={loadingEvents ? 'animate-spin' : ''} />
              </button>
-             <span className="text-sm font-medium text-slate-500 bg-white dark:bg-slate-800 px-3 py-1 rounded-full shadow-sm border border-slate-100 dark:border-slate-700">Temporada 2026</span>
+             <span className="text-sm font-medium text-slate-500 bg-white dark:bg-slate-800 px-3 py-1 rounded-full shadow-sm border border-slate-100 dark:border-slate-700">Temporada {seasonYear}</span>
         </div>
       </div>
 
