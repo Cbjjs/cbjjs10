@@ -4,8 +4,9 @@ import { Event } from '../types';
 import { supabase } from '../lib/supabase';
 import { useToast } from '../context/ToastContext';
 import { AdminListSkeleton, modalInputClass, modalLabelClass, AdminErrorState } from '../components/AdminShared';
-import { IconButton, Badge } from '../components/ui';
+import { IconButton, Badge, SeasonSelect } from '../components/ui';
 import { useSupabaseQuery } from '../hooks/useSupabaseQuery';
+import { availableSeasonYears, currentSeasonYear, eventsOfSeason, resolveSeasonYear, startOfToday, yearOfEvent } from '../utils/eventSeasons';
 
 interface ExtendedEvent extends Event {
     startDate?: string;
@@ -44,6 +45,8 @@ export const AdminEvents: React.FC = () => {
   const { addToast } = useToast();
   const [editingEvent, setEditingEvent] = useState<Partial<ExtendedEvent> | null>(null);
   const [formMode, setFormMode] = useState<EventFormMode>('create');
+  // null = temporada atual. O gestor escolhe no menu para ver só os eventos daquele ano.
+  const [selectedSeason, setSelectedSeason] = useState<number | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
 
@@ -75,6 +78,12 @@ export const AdminEvents: React.FC = () => {
   );
 
   const eventsList = eventsData?.data || [];
+
+  const today = startOfToday();
+  const currentSeason = currentSeasonYear(eventsList, today);
+  const seasons = availableSeasonYears(eventsList, today);
+  const seasonYear = resolveSeasonYear(selectedSeason, seasons, currentSeason);
+  const seasonEvents = eventsOfSeason(eventsList, seasonYear, currentSeason);
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
       const file = e.target.files?.[0];
@@ -184,6 +193,11 @@ export const AdminEvents: React.FC = () => {
               if (error) throw error;
               addToast('success', "Novo evento criado!");
           }
+
+          // Leva a lista para a temporada do evento salvo, para ele não "sumir" da tela.
+          const savedSeason = yearOfEvent(editingEvent.startDate);
+          if (savedSeason !== null) setSelectedSeason(savedSeason);
+
           closeForm();
           refetch();
       } catch (err: any) {
@@ -207,17 +221,25 @@ export const AdminEvents: React.FC = () => {
 
   return (
       <div className="space-y-6 animate-fadeIn">
-          <div className="flex justify-between items-center">
+          <div className="flex flex-wrap justify-between items-center gap-3">
               <div>
                   <h2 className="text-2xl font-black dark:text-white tracking-tight">Gestão de Eventos</h2>
-                  <p className="text-sm text-gray-500 font-medium">Calendário oficial ordenado por data.</p>
+                  <p className="text-sm text-gray-500 font-medium">Calendário oficial da temporada selecionada, ordenado por data.</p>
               </div>
-              <button
-                onClick={openCreateForm}
-                className="bg-cbjjs-blue text-white px-6 py-3 rounded-2xl font-black uppercase text-xs flex items-center gap-2 shadow-lg shadow-blue-500/30 hover:bg-blue-800 transition-all active:scale-95"
-              >
-                  <Plus size={18}/> Criar Evento
-              </button>
+              <div className="flex items-center gap-3">
+                  <SeasonSelect
+                    seasons={seasons}
+                    value={seasonYear}
+                    onChange={setSelectedSeason}
+                    testId="admin-season-select"
+                  />
+                  <button
+                    onClick={openCreateForm}
+                    className="bg-cbjjs-blue text-white px-6 py-3 rounded-2xl font-black uppercase text-xs flex items-center gap-2 shadow-lg shadow-blue-500/30 hover:bg-blue-800 transition-all active:scale-95"
+                  >
+                      <Plus size={18}/> Criar Evento
+                  </button>
+              </div>
           </div>
           
           {loadingEvents ? <AdminListSkeleton /> : errorState ? <AdminErrorState onRetry={() => refetch()} /> : (
@@ -227,8 +249,13 @@ export const AdminEvents: React.FC = () => {
                           <Calendar size={48} className="text-gray-200 mx-auto mb-4" />
                           <p className="text-gray-400 font-bold uppercase tracking-widest text-xs">Nenhum evento no calendário.</p>
                       </div>
+                  ) : seasonEvents.length === 0 ? (
+                      <div className="col-span-2 text-center py-20 bg-white dark:bg-slate-800 rounded-3xl border border-gray-100 dark:border-gray-700">
+                          <Calendar size={48} className="text-gray-200 mx-auto mb-4" />
+                          <p className="text-gray-400 font-bold uppercase tracking-widest text-xs">Nenhum evento nesta temporada.</p>
+                      </div>
                   ) : (
-                      eventsList.map(ev => (
+                      seasonEvents.map(ev => (
                         <div key={ev.id} className="bg-white dark:bg-slate-800 p-6 rounded-3xl border border-gray-100 dark:border-gray-700 shadow-sm flex items-center justify-between group hover:border-cbjjs-blue transition-all">
                             <div className="flex items-center gap-4">
                                 <div className="w-14 h-14 bg-blue-50 dark:bg-slate-700 rounded-2xl flex flex-col items-center justify-center text-cbjjs-blue font-black shadow-inner">

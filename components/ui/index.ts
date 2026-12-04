@@ -11,6 +11,8 @@ export { Input } from './Input';
 export type { InputProps } from './Input';
 export { Select } from './Select';
 export type { SelectProps } from './Select';
+export { SeasonSelect } from './SeasonSelect';
+export type { SeasonSelectProps } from './SeasonSelect';
 export { Textarea } from './Textarea';
 export type { TextareaProps } from './Textarea';
 export { Notice } from './Notice';

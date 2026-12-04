@@ -47,10 +47,16 @@ test("atleta ve o evento antigo no historico da temporada dele", async ({ page }
   await expect(eventCard(page, originalName).getByText("10 de JANEIRO de 2026")).toBeVisible();
 });
 
-test("admin duplica o evento e troca a data para a temporada seguinte", async ({ page }) => {
+test("admin filtra por temporada e duplica o evento para a temporada seguinte", async ({ page }) => {
   await signIn(page);
   await page.getByRole("button", { name: "Gestão Eventos" }).click();
 
+  // A lista abre na temporada atual, sem misturar os eventos de anos anteriores.
+  await expect(page.getByTestId("admin-season-select")).toHaveValue("2027");
+  await expect(page.getByText(originalName)).toHaveCount(0);
+
+  // Escolhendo a temporada anterior, o evento aparece para ser duplicado.
+  await page.getByTestId("admin-season-select").selectOption("2026");
   await page.getByRole("button", { name: `Duplicar ${originalName}` }).click();
   await expect(page.getByRole("heading", { name: "Duplicar Evento" })).toBeVisible();
 
@@ -67,6 +73,10 @@ test("admin duplica o evento e troca a data para a temporada seguinte", async ({
   await page.getByPlaceholder("https://...").fill("https://example.com/inscricao-2027");
   await page.getByRole("button", { name: "Salvar Evento" }).click();
   await expect(page.getByRole("button", { name: "Salvar Evento" })).toBeHidden();
+
+  // A lista passa para a temporada do evento criado, então a cópia aparece na hora.
+  await expect(page.getByTestId("admin-season-select")).toHaveValue("2027");
+  await expect(page.getByText(duplicatedName)).toBeVisible();
 });
 
 test("a copia entra em cartaz na temporada nova e o original segue no historico", async ({ page }) => {

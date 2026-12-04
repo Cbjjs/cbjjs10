@@ -1,16 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
-import { Calendar, MapPin, ArrowRight, Trophy, Sparkles, RefreshCw, ChevronDown } from 'lucide-react';
+import { Calendar, MapPin, ArrowRight, Trophy, Sparkles, RefreshCw } from 'lucide-react';
 import { Event } from '../types';
 import { useSupabaseQuery } from '../hooks/useSupabaseQuery';
-import { Select } from '../components/ui';
-
-// A temporada de um evento é o ano da data dele — nada precisa ser classificado na mão.
-const yearOfEvent = (value?: string): number | null => {
-    const match = /^(\d{4})/.exec(value || '');
-    return match ? Number(match[1]) : null;
-};
+import { SeasonSelect } from '../components/ui';
+import { availableSeasonYears, currentSeasonYear, eventsOfSeason, isUpcomingEvent, resolveSeasonYear, startOfToday, yearOfEvent } from '../utils/eventSeasons';
 
 // Eventos encerrados mostram o ano, para o histórico de temporadas ficar legível.
 const formatEventDate = (event: Event, isPast: boolean) => {
@@ -79,46 +74,14 @@ export const Dashboard: React.FC = () => {
 
   const allEvents = (eventsData as any)?.data || [];
 
-  // Lógica de separação de datas
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
+  const today = startOfToday();
+  const currentSeason = currentSeasonYear(allEvents, today);
+  const seasons = availableSeasonYears(allEvents, today);
+  const seasonYear = resolveSeasonYear(selectedSeason, seasons, currentSeason);
 
-  const isUpcomingEvent = (ev: Event) => {
-    if (!ev.startDate) return true;
-    const evDate = new Date(ev.startDate);
-    evDate.setHours(0, 0, 0, 0);
-    return evDate >= today;
-  };
-
-  const eventYears = allEvents
-    .map((ev: Event) => yearOfEvent(ev.startDate))
-    .filter((year): year is number => year !== null);
-
-  // Temporada atual: a do próximo evento em cartaz; sem eventos futuros, a do mais recente.
-  const upcomingYears = allEvents
-    .filter(isUpcomingEvent)
-    .map((ev: Event) => yearOfEvent(ev.startDate))
-    .filter((year): year is number => year !== null);
-
-  const currentSeasonYear = upcomingYears.length > 0
-    ? Math.min(...upcomingYears)
-    : eventYears.length > 0
-      ? Math.max(...eventYears)
-      : new Date().getFullYear();
-
-  const seasonYear = selectedSeason ?? currentSeasonYear;
-
-  // O menu lista as temporadas existentes, da mais recente para a mais antiga.
-  const availableSeasons = Array.from(new Set([...eventYears, currentSeasonYear])).sort((a, b) => b - a);
-
-  // Eventos sem data ficam na temporada atual.
-  const seasonEvents = allEvents.filter((ev: Event) => {
-    const year = yearOfEvent(ev.startDate);
-    return year === null ? seasonYear === currentSeasonYear : year === seasonYear;
-  });
-
-  const upcomingEvents = seasonEvents.filter(isUpcomingEvent);
-  const pastEvents = seasonEvents.filter((ev: Event) => !isUpcomingEvent(ev));
+  const seasonEvents = eventsOfSeason(allEvents, seasonYear, currentSeason);
+  const upcomingEvents = seasonEvents.filter((ev: Event) => isUpcomingEvent(ev, today));
+  const pastEvents = seasonEvents.filter((ev: Event) => !isUpcomingEvent(ev, today));
 
   const handleRegistration = (link?: string) => {
       if (link && link.trim() !== '') {
@@ -200,21 +163,12 @@ export const Dashboard: React.FC = () => {
              <button onClick={() => refetch()} className="p-2 text-cbjjs-blue hover:bg-white dark:hover:bg-slate-800 rounded-lg transition-all">
                 <RefreshCw size={18} className={loadingEvents ? 'animate-spin' : ''} />
              </button>
-             <div className="relative w-44">
-                 <Select
-                    data-testid="season-select"
-                    aria-label="Temporada"
-                    size="sm"
-                    className="appearance-none pr-9 font-bold shadow-sm"
-                    value={String(seasonYear)}
-                    onChange={e => setSelectedSeason(Number(e.target.value))}
-                 >
-                     {availableSeasons.map(year => (
-                         <option key={year} value={year}>Temporada {year}</option>
-                     ))}
-                 </Select>
-                 <ChevronDown size={16} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" />
-             </div>
+             <SeasonSelect
+                seasons={seasons}
+                value={seasonYear}
+                onChange={setSelectedSeason}
+                testId="season-select"
+             />
         </div>
       </div>
 
