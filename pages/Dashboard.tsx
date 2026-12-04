@@ -1,9 +1,22 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
-import { Calendar, MapPin, ArrowRight, Trophy, Sparkles, RefreshCw } from 'lucide-react';
+import { Calendar, MapPin, ArrowRight, Trophy, Sparkles, RefreshCw, ChevronDown } from 'lucide-react';
 import { Event } from '../types';
 import { useSupabaseQuery } from '../hooks/useSupabaseQuery';
+import { Select } from '../components/ui';
+
+// A temporada de um evento é o ano da data dele — nada precisa ser classificado na mão.
+const yearOfEvent = (value?: string): number | null => {
+    const match = /^(\d{4})/.exec(value || '');
+    return match ? Number(match[1]) : null;
+};
+
+// Eventos encerrados mostram o ano, para o histórico de temporadas ficar legível.
+const formatEventDate = (event: Event, isPast: boolean) => {
+    const year = isPast ? yearOfEvent(event.startDate) : null;
+    return year ? `${event.date} de ${event.month} de ${year}` : `${event.date} de ${event.month}`;
+};
 
 const EventSkeleton = () => (
   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 animate-pulse">
@@ -22,6 +35,8 @@ const EventSkeleton = () => (
 export const Dashboard: React.FC = () => {
   const { user } = useAuth();
   const [greeting, setGreeting] = useState('');
+  // null = temporada atual (a do próximo evento em cartaz). O atleta pode escolher outra no menu.
+  const [selectedSeason, setSelectedSeason] = useState<number | null>(null);
 
   useEffect(() => {
       const updateGreeting = () => {
@@ -63,42 +78,47 @@ export const Dashboard: React.FC = () => {
   );
 
   const allEvents = (eventsData as any)?.data || [];
-  
+
   // Lógica de separação de datas
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
-  const upcomingEvents = allEvents.filter((ev: Event) => {
+  const isUpcomingEvent = (ev: Event) => {
     if (!ev.startDate) return true;
     const evDate = new Date(ev.startDate);
     evDate.setHours(0, 0, 0, 0);
     return evDate >= today;
-  });
-
-  const pastEvents = allEvents.filter((ev: Event) => {
-    if (!ev.startDate) return false;
-    const evDate = new Date(ev.startDate);
-    evDate.setHours(0, 0, 0, 0);
-    return evDate < today;
-  });
-
-  // A temporada exibida é o ano dos eventos em cartaz (nunca um ano fixo):
-  // primeiro o ano do próximo evento; sem eventos futuros, o do mais recente.
-  const yearOfEvent = (value?: string): number | null => {
-    const match = /^(\d{4})/.exec(value || '');
-    return match ? Number(match[1]) : null;
   };
 
-  const seasonYears = (list: Event[]) =>
-    list.map((ev: Event) => yearOfEvent(ev.startDate)).filter((year): year is number => year !== null);
+  const eventYears = allEvents
+    .map((ev: Event) => yearOfEvent(ev.startDate))
+    .filter((year): year is number => year !== null);
 
-  const upcomingYears = seasonYears(upcomingEvents);
-  const allYears = seasonYears(allEvents);
-  const seasonYear = upcomingYears.length > 0
+  // Temporada atual: a do próximo evento em cartaz; sem eventos futuros, a do mais recente.
+  const upcomingYears = allEvents
+    .filter(isUpcomingEvent)
+    .map((ev: Event) => yearOfEvent(ev.startDate))
+    .filter((year): year is number => year !== null);
+
+  const currentSeasonYear = upcomingYears.length > 0
     ? Math.min(...upcomingYears)
-    : allYears.length > 0
-      ? Math.max(...allYears)
+    : eventYears.length > 0
+      ? Math.max(...eventYears)
       : new Date().getFullYear();
+
+  const seasonYear = selectedSeason ?? currentSeasonYear;
+
+  // O menu lista as temporadas existentes, da mais recente para a mais antiga.
+  const availableSeasons = Array.from(new Set([...eventYears, currentSeasonYear])).sort((a, b) => b - a);
+
+  // Eventos sem data ficam na temporada atual.
+  const seasonEvents = allEvents.filter((ev: Event) => {
+    const year = yearOfEvent(ev.startDate);
+    return year === null ? seasonYear === currentSeasonYear : year === seasonYear;
+  });
+
+  const upcomingEvents = seasonEvents.filter(isUpcomingEvent);
+  const pastEvents = seasonEvents.filter((ev: Event) => !isUpcomingEvent(ev));
 
   const handleRegistration = (link?: string) => {
       if (link && link.trim() !== '') {
@@ -132,7 +152,7 @@ export const Dashboard: React.FC = () => {
             <div className="space-y-3 mb-6">
                 <div className="flex items-start text-slate-600 dark:text-slate-400">
                     <Calendar size={18} className="mr-2.5 mt-0.5 text-cbjjs-blue flex-shrink-0" />
-                    <div><p className="text-sm font-semibold text-slate-700 dark:text-slate-200">Data Confirmada</p><p className="text-xs">{event.date} de {event.month}</p></div>
+                    <div><p className="text-sm font-semibold text-slate-700 dark:text-slate-200">Data Confirmada</p><p className="text-xs">{formatEventDate(event, isPast)}</p></div>
                 </div>
                 <div className="flex items-start text-slate-600 dark:text-slate-400">
                     <MapPin size={18} className="mr-2.5 mt-0.5 text-cbjjs-blue flex-shrink-0" />
@@ -180,20 +200,38 @@ export const Dashboard: React.FC = () => {
              <button onClick={() => refetch()} className="p-2 text-cbjjs-blue hover:bg-white dark:hover:bg-slate-800 rounded-lg transition-all">
                 <RefreshCw size={18} className={loadingEvents ? 'animate-spin' : ''} />
              </button>
-             <span className="text-sm font-medium text-slate-500 bg-white dark:bg-slate-800 px-3 py-1 rounded-full shadow-sm border border-slate-100 dark:border-slate-700">Temporada {seasonYear}</span>
+             <div className="relative w-44">
+                 <Select
+                    data-testid="season-select"
+                    aria-label="Temporada"
+                    size="sm"
+                    className="appearance-none pr-9 font-bold shadow-sm"
+                    value={String(seasonYear)}
+                    onChange={e => setSelectedSeason(Number(e.target.value))}
+                 >
+                     {availableSeasons.map(year => (
+                         <option key={year} value={year}>Temporada {year}</option>
+                     ))}
+                 </Select>
+                 <ChevronDown size={16} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-gray-400" />
+             </div>
         </div>
       </div>
 
       {loadingEvents ? <EventSkeleton /> : allEvents.length === 0 ? (
           <div className="text-center py-20 bg-white dark:bg-slate-800 rounded-3xl border border-dashed border-gray-300 dark:border-gray-700"><p className="text-gray-500">Nenhum evento programado.</p></div>
+      ) : seasonEvents.length === 0 ? (
+          <div className="text-center py-20 bg-white dark:bg-slate-800 rounded-3xl border border-dashed border-gray-300 dark:border-gray-700"><p className="text-gray-500">Nenhum evento nesta temporada.</p></div>
       ) : (
         <div className="space-y-16">
             {/* Eventos Futuros */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-                {upcomingEvents.map((event: Event) => (
-                    <EventCard key={event.id} event={event} isPast={false} />
-                ))}
-            </div>
+            {upcomingEvents.length > 0 && (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+                    {upcomingEvents.map((event: Event) => (
+                        <EventCard key={event.id} event={event} isPast={false} />
+                    ))}
+                </div>
+            )}
 
             {/* Divisória para Eventos Passados */}
             {pastEvents.length > 0 && (

@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { Plus, MapPin, Edit, Trash2, X, RefreshCw, Calendar, Link, Image as ImageIcon, Save, Loader2, Upload, Award } from 'lucide-react';
+import { Plus, MapPin, Edit, Trash2, X, RefreshCw, Calendar, Link, Image as ImageIcon, Save, Loader2, Upload, Award, Copy } from 'lucide-react';
 import { Event } from '../types';
 import { supabase } from '../lib/supabase';
 import { useToast } from '../context/ToastContext';
 import { AdminListSkeleton, modalInputClass, modalLabelClass, AdminErrorState } from '../components/AdminShared';
+import { IconButton, Badge } from '../components/ui';
 import { useSupabaseQuery } from '../hooks/useSupabaseQuery';
 
 interface ExtendedEvent extends Event {
@@ -14,6 +15,12 @@ const EVENT_CATEGORIES = ['Gi', 'NoGi', 'MMA'] as const;
 type EventCategory = typeof EVENT_CATEGORIES[number];
 
 const EVENT_MONTHS = ['JANEIRO', 'FEVEREIRO', 'MARÇO', 'ABRIL', 'MAIO', 'JUNHO', 'JULHO', 'AGOSTO', 'SETEMBRO', 'OUTUBRO', 'NOVEMBRO', 'DEZEMBRO'];
+
+// Ano citado no nome do evento (ex: "COPA SOCIAL 2026"). É atualizado junto com a data,
+// para o nome da nova edição não continuar apontando para a temporada anterior.
+const SEASON_YEAR_IN_NAME = /(?:19|20)\d{2}/;
+
+type EventFormMode = 'create' | 'edit' | 'duplicate';
 
 const getSelectedCategories = (category?: string): EventCategory[] => {
     if (!category) return [];
@@ -36,6 +43,7 @@ const formatCategories = (categories: EventCategory[]): string => {
 export const AdminEvents: React.FC = () => {
   const { addToast } = useToast();
   const [editingEvent, setEditingEvent] = useState<Partial<ExtendedEvent> | null>(null);
+  const [formMode, setFormMode] = useState<EventFormMode>('create');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
 
@@ -97,19 +105,49 @@ export const AdminEvents: React.FC = () => {
       }
   };
 
-  // Alterar a data do evento já preenche o dia e o mês exibidos no card do atleta.
-  // Os campos continuam editáveis para eventos com mais de um dia (ex: "24 e 25").
+  // Alterar a data do evento preenche o dia e o mês exibidos no card do atleta e atualiza
+  // o ano citado no nome (ex: "COPA SOCIAL 2026" -> "COPA SOCIAL 2027"). Os campos de dia
+  // e mês continuam editáveis para eventos com mais de um dia (ex: "24 e 25").
   const handleStartDateChange = (value: string) => {
-      const [, month, day] = value.split('-');
+      const [year, month, day] = value.split('-');
       setEditingEvent(prev => {
           if (!prev) return prev;
           return {
               ...prev,
               startDate: value,
               date: day || prev.date,
-              month: month ? EVENT_MONTHS[Number(month) - 1] : prev.month
+              month: month ? EVENT_MONTHS[Number(month) - 1] : prev.month,
+              name: year && prev.name ? prev.name.replace(SEASON_YEAR_IN_NAME, year) : prev.name
           };
       });
+  };
+
+  const openCreateForm = () => {
+      setFormMode('create');
+      setEditingEvent({ name: '', date: '', month: 'JANEIRO', category: 'Gi & NoGi', location: '', registrationLink: '', startDate: new Date().toISOString().split('T')[0] });
+  };
+
+  const openEditForm = (event: ExtendedEvent) => {
+      setFormMode('edit');
+      setEditingEvent(event);
+  };
+
+  // Duplicar cria um evento novo a partir de um antigo: o original continua no histórico
+  // e a nova edição só precisa da nova data. O link de inscrição não vem junto, para o
+  // atleta não cair no formulário da temporada anterior.
+  const openDuplicateForm = (event: ExtendedEvent) => {
+      setFormMode('duplicate');
+      setEditingEvent({
+          ...event,
+          id: undefined,
+          registrationLink: '',
+          startDate: ''
+      });
+  };
+
+  const closeForm = () => {
+      setEditingEvent(null);
+      setFormMode('create');
   };
 
   const handleSaveEvent = async () => {
@@ -146,7 +184,7 @@ export const AdminEvents: React.FC = () => {
               if (error) throw error;
               addToast('success', "Novo evento criado!");
           }
-          setEditingEvent(null);
+          closeForm();
           refetch();
       } catch (err: any) {
           addToast('error', err.message);
@@ -174,8 +212,8 @@ export const AdminEvents: React.FC = () => {
                   <h2 className="text-2xl font-black dark:text-white tracking-tight">Gestão de Eventos</h2>
                   <p className="text-sm text-gray-500 font-medium">Calendário oficial ordenado por data.</p>
               </div>
-              <button 
-                onClick={() => setEditingEvent({ name: '', date: '', month: 'JANEIRO', category: 'Gi & NoGi', location: '', registrationLink: '', startDate: new Date().toISOString().split('T')[0] })} 
+              <button
+                onClick={openCreateForm}
                 className="bg-cbjjs-blue text-white px-6 py-3 rounded-2xl font-black uppercase text-xs flex items-center gap-2 shadow-lg shadow-blue-500/30 hover:bg-blue-800 transition-all active:scale-95"
               >
                   <Plus size={18}/> Criar Evento
@@ -199,15 +237,17 @@ export const AdminEvents: React.FC = () => {
                                 </div>
                                 <div>
                                     <h4 className="font-bold dark:text-white group-hover:text-cbjjs-blue transition-colors">{ev.name}</h4>
-                                    <div className="flex items-center gap-3">
+                                    <div className="flex flex-wrap items-center gap-3">
                                         <p className="text-xs text-gray-500 flex items-center gap-1"><MapPin size={12} className="text-cbjjs-blue"/> {ev.location}</p>
                                         <span className="text-[9px] font-black uppercase bg-gray-100 dark:bg-slate-700 px-1.5 py-0.5 rounded text-gray-400">{ev.category || 'Gi & NoGi'}</span>
+                                        {ev.startDate && <Badge tone="info" size="sm">Temporada {ev.startDate.slice(0, 4)}</Badge>}
                                     </div>
                                 </div>
                             </div>
-                            <div className="flex gap-2">
-                                <button onClick={() => setEditingEvent(ev)} aria-label={`Editar ${ev.name}`} className="p-2.5 bg-gray-50 dark:bg-slate-700 text-gray-600 dark:text-gray-400 rounded-xl hover:bg-blue-100 hover:text-cbjjs-blue transition-all"><Edit size={18}/></button>
-                                <button onClick={() => handleDeleteEvent(ev.id)} aria-label={`Excluir ${ev.name}`} className="p-2.5 bg-gray-50 dark:bg-slate-700 text-red-400 rounded-xl hover:bg-red-50 transition-all"><Trash2 size={18}/></button>
+                            <div className="flex gap-1">
+                                <IconButton icon={Edit} label={`Editar ${ev.name}`} tone="primary" onClick={() => openEditForm(ev)} />
+                                <IconButton icon={Copy} label={`Duplicar ${ev.name}`} tone="neutral" onClick={() => openDuplicateForm(ev)} />
+                                <IconButton icon={Trash2} label={`Excluir ${ev.name}`} tone="danger" onClick={() => handleDeleteEvent(ev.id)} />
                             </div>
                         </div>
                       ))
@@ -218,9 +258,18 @@ export const AdminEvents: React.FC = () => {
           {editingEvent && (
               <div className="fixed inset-0 z-[1000] flex items-center justify-center p-4 bg-black/70 backdrop-blur-md animate-fadeIn">
                   <div className="bg-white dark:bg-slate-800 w-full max-w-xl rounded-[2.5rem] shadow-2xl relative border dark:border-slate-700 overflow-hidden">
-                      <div className="p-8 border-b dark:border-slate-700 flex justify-between items-center bg-gray-50 dark:bg-slate-800/50">
-                          <h3 className="text-xl font-black dark:text-white tracking-tight">{editingEvent.id ? 'Editar Evento' : 'Novo Evento'}</h3>
-                          <button onClick={() => setEditingEvent(null)} className="p-2 text-gray-400 hover:text-gray-900"><X size={24}/></button>
+                      <div className="p-8 border-b dark:border-slate-700 flex justify-between items-start gap-4 bg-gray-50 dark:bg-slate-800/50">
+                          <div>
+                              <h3 className="text-xl font-black dark:text-white tracking-tight">
+                                  {formMode === 'duplicate' ? 'Duplicar Evento' : formMode === 'edit' ? 'Editar Evento' : 'Novo Evento'}
+                              </h3>
+                              {formMode === 'duplicate' && (
+                                  <p className="text-[11px] text-gray-500 font-medium mt-1">
+                                      Uma cópia nova será criada com os dados deste evento — basta escolher a nova data. O evento original continua no histórico da temporada dele.
+                                  </p>
+                              )}
+                          </div>
+                          <button onClick={closeForm} aria-label="Fechar" className="p-2 text-gray-400 hover:text-gray-900"><X size={24}/></button>
                       </div>
                       
                       <div className="p-8 space-y-5 max-h-[60vh] overflow-y-auto scrollbar-hide">
@@ -351,7 +400,7 @@ export const AdminEvents: React.FC = () => {
                       </div>
 
                       <div className="p-8 bg-gray-50 dark:bg-slate-900/50 border-t dark:border-slate-700 flex gap-3">
-                          <button onClick={() => setEditingEvent(null)} className="flex-1 py-4 bg-white dark:bg-slate-800 border dark:border-slate-700 rounded-2xl font-black text-xs uppercase text-gray-500">Cancelar</button>
+                          <button onClick={closeForm} className="flex-1 py-4 bg-white dark:bg-slate-800 border dark:border-slate-700 rounded-2xl font-black text-xs uppercase text-gray-500">Cancelar</button>
                           <button 
                             onClick={handleSaveEvent} 
                             disabled={isSubmitting || isUploading}
